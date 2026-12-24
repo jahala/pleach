@@ -26,6 +26,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - An audit script the builder rewrote is refused even when the builder committed the edit, made it in the red phase, or left it in a tree a later run resumed. The secrets and deletion checks read the same history (D61).
 - A ledger that throws no longer ends the run: the node fails, a published commit keeps its receipt, and the other nodes go on (D59).
 - A worktree git refuses to make leaves no folder behind (D62).
+- A run no longer exits half-way on Bun 1.5 when its runner works in-process (D63).
 - Gates check the same rules in pleach's worktrees as on the branch: worktrees moved out of `.git/` to `~/.cache/pleach/worktrees` (or `$PLEACH_WORKTREE_HOME`). A node whose gates need packages installs them in `setup` (D55).
 - A worker spawn that fails before any work is retried without spending an attempt (D56).
 - One land pins every conflicting node, and one run rebuilds them all, so siblings that share a file land in one cycle (D57).

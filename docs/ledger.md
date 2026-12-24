@@ -694,6 +694,14 @@ checkpoint but have different lifetimes and trust domains.**
   stayed. **Fix:** it is removed before the error leaves. Test:
   `test/integration/paths-verbatim.test.ts`.
 
+- **D63 ⚠ [ci] On Bun 1.5 a run could exit in the middle, its lock and worktree left behind.** Found by
+  the 2026-12-24 pull request's own CI, which had moved to Bun 1.5.0 unannounced. A runtime ends a
+  process once nothing is scheduled in it, and a worker's wait may be only a promise: a runner written
+  in-process holds no handle, so the run exited with code 13 before its signal handler or its settle
+  could run. **Fix:** `main.ts` keeps the process alive until the verb answers. `packageManager` in
+  `package.json` pins the Bun that CI installs. Test: `test/e2e/nothing-is-lost.test.ts` (red on Bun
+  1.5 before the fix).
+
 ### Verified-sound (attacks refuted — do not relitigate)
 
 `--detach` fan-out (two detached worktrees at one commit are legal); the closed-add-then-dispose-inside-

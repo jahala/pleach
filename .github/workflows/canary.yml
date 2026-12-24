@@ -1,7 +1,8 @@
 # The tend2 × pleach integration canary (joint decision sheet #8).
-# The canary job builds tend2 from jahala/tend and drives it. While that
-# repository is private the checkout fails and the job is red, which is the
-# truth: nothing was checked. It goes green with no edit once tend2 is public.
+# The canary job builds tend2 from jahala/tend and drives it. That repository is
+# private, so the checkout fails for now, and a weekly run would be red every time
+# and hide a red from umbel-head. It runs when somebody asks for it; drop its
+# `if` once tend2 is public.
 # The umbel-head job runs the runner suites against umbel's default branch, so
 # a move in umbel's contract shows here within a week (ledger D25).
 name: canary
@@ -11,10 +12,13 @@ on:
     - cron: '17 6 * * 1' # weekly, Monday 06:17 UTC
 jobs:
   canary:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - uses: actions/checkout@v7
         with:
@@ -33,6 +37,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - uses: actions/checkout@v7
         with:
