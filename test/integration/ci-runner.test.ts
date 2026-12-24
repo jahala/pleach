@@ -4,8 +4,8 @@
  * The suites that drive the real umbel binary skip without it, and the check
  * job has none, so a move in umbel's contract went unseen until a person ran
  * them by hand. CI's `runner` job builds umbel at a pinned commit and runs
- * them; the weekly `umbel-head` job runs them against umbel's default branch.
- * Every such suite must be in both, or a new one would skip in CI forever.
+ * them. Every such suite must be on its list, or a new one would skip in CI
+ * forever.
  *
  * The canary skipped (exit 0) when no tend2 CLI resolved, so every GitHub run
  * reported green having checked nothing. On CI it now fails instead.
@@ -66,13 +66,6 @@ describe('CI runs the runner suites (D25)', () => {
     const job = workflow('ci.yml').jobs.runner;
     expect(job).toBeDefined();
     expect(job.env?.UMBEL_REF).toMatch(/^[0-9a-f]{40}$/);
-    expect(suitesRunBy(job)).toEqual(runnerSuites());
-  });
-
-  // ledger: D25 — and weekly against umbel's default branch.
-  test("canary.yml's umbel-head job runs every umbel suite against umbel's default branch", () => {
-    const job = workflow('canary.yml').jobs['umbel-head'];
-    expect(job).toBeDefined();
     expect(suitesRunBy(job)).toEqual(runnerSuites());
   });
 });

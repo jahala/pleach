@@ -6,9 +6,19 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run before it. Every commit on
+# master keeps its own.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,9 +43,10 @@ jobs:
   # holds this list to every such suite.
   runner:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      # umbel has no releases, so a commit is the pin. Bump it once canary.yml's
-      # umbel-head job is green on the new commit.
+      # umbel has no releases, so a commit is the pin. Bump it in a pull request:
+      # this job then says whether pleach works with the new one.
       UMBEL_REF: 998679613a9a469c6e8c0997a88e90702d384008
     steps:
       - name: Install tmux

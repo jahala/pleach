@@ -36,7 +36,9 @@ They also need `git >= 2.38` and `tmux` on PATH. With the vars unset most of tho
 
 `test/integration/umbel-abort.test.ts` and `test/integration/umbel-idle.test.ts` fall back to whatever `umbel` is on PATH, so they run for anyone who has the binary installed, even with `PLEACH_UMBEL_BIN` unset.
 
-CI runs the suites that need only umbel in two places. The `runner` job in `ci.yml` builds umbel at the commit pinned in `UMBEL_REF` and runs them on every push and pull request. The weekly `umbel-head` job in `canary.yml` runs them against umbel's default branch, so a move in umbel's `wait` or `kill` contract shows within a week. Bump `UMBEL_REF` once `umbel-head` is green on the new commit. The suites that also need a tend module still run only locally.
+CI's `runner` job builds umbel at the commit pinned in `UMBEL_REF` and runs the suites that need only umbel, on every pull request and every push to `master`. To move to a newer umbel, change `UMBEL_REF` in a pull request and that job says whether pleach works with it. The suites that also need a tend module run only locally, and so does the check of pleach and tend2 together: `bash scripts/canary.sh`. Run it before a release and after a tend2 upgrade.
+
+Workflows here run on a change or on request, never on a timer. GitHub allows Actions for building, testing and publishing this repository's own software, and `test/integration/workflows.test.ts` holds the rules.
 
 ## Pull requests
 

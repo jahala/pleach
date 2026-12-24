@@ -1,6 +1,6 @@
 # pleach roadmap: what is still open
 
-**You are here (2026-12-24).** v1.0.0 is released, and every defect the ledger lists (D1–D75) is fixed
+**You are here (2026-12-24).** v1.0.0 is released, and every defect the ledger lists is fixed
 and held by a test. No open issue loses work or lets unjudged work through. What remains is new
 capability, and most of it waits for a decision or for another tool. What is already done lives in
 [`ledger.md`](ledger.md) and the [changelog](../CHANGELOG.md), not here.
