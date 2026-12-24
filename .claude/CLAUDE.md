@@ -81,11 +81,10 @@ updated, the next session starts blind.
 - **`docs/research/` is local-only** (gitignored, untracked): internal notes and
   records. Never re-track it; new research goes there and stays private. Cross-references to it from
   tracked docs are provenance labels for maintainers, not public links.
-- **`.brand/` is committed, not ignored** (14 files — see `.petalsrc`): `.brand/products/pleach/` is
-  pleach's own layer, deliberately committed; the rest is the plotplot umbrella cached from the
-  PUBLIC `jahala/plotplot` at its pinned tag, so publishing it leaks nothing. Refresh the cache from
-  the tag, never edit those files in place. The landing page renders without either.
-  `.mcp.json` is gitignored + machine-specific; its `tend` entry must be `tend2 mcp`
+- **Only `.brand/products/pleach/` is committed.** It is pleach's own brand layer. The rest of `.brand/`
+  is the plotplot umbrella's, fetched by petals at the tag `.petalsrc` pins and git-ignored. pleach's
+  page is https://plotplot.ai/pleach/ and lives in plotplot's repository, not here.
+- `.mcp.json` is gitignored + machine-specific; its `tend` entry must be `tend2 mcp`
   (the v1 `dist/bin/tend.js serve` path is gone — a stale entry fails as CONNECTION_CLOSED at session
   start), and its pollen entry carries `POLLEN_ID=pleach` + `POLLEN_ALLOW`.
 - **Dogfood record:** every conducted loop keeps `docs/dogfood/<loop>.md` (faults, misunderstandings,

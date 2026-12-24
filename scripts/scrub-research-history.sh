@@ -56,10 +56,9 @@ set -euo pipefail
 #
 # docs/research  — private by rule (.gitignore, CLAUDE.md). Absent from every branch
 #                  tip today, so dropping it changes no current content.
-# .brand         — checked, and deliberately NOT dropped. The umbrella files are cached
-#                  from github.com/jahala/plotplot, which is public, so publishing them
-#                  leaks nothing; the rest is pleach's own product layer, which .petalsrc
-#                  says is committed on purpose.
+# .brand         — checked, and deliberately NOT dropped. The umbrella files older commits
+#                  carry are copies of the public github.com/jahala/plotplot, so they leak
+#                  nothing; the rest is pleach's own product layer, committed on purpose.
 PATHS_TO_DROP=(
   docs/research
 )

@@ -62,12 +62,12 @@ asserted, so an open issue is always "not yet triaged," never "known broken."
 
 ## Brand checks are local
 
-`.brand/` is committed (see `.petalsrc`): pleach's own product layer under
-`.brand/products/pleach/`, plus the plotplot umbrella cached from the public
-[plotplot](https://github.com/jahala/plotplot) repo at the tag `.petalsrc` pins. CI has no
-petals tooling, so it cannot brand-check either way.
-Landing-page and copy changes are checked locally with the petals skill (`/petals check index.html`)
-before committing. The page's "passes /petals check" badge is a maintainer promise, not a CI gate.
+`.brand/products/pleach/` is pleach's own brand layer: its colour, mark, identity and voice. The rest
+of `.brand/` belongs to the umbrella, [plotplot](https://github.com/jahala/plotplot). The petals skill
+fetches it at the tag `.petalsrc` pins, and git ignores it. CI has no petals tooling, so check a copy
+change with `/petals check <file>` before you commit.
+
+pleach's page is https://plotplot.ai/pleach/. plotplot keeps it, so a change to the page goes there.
 
 ## Why this is not on npm
 

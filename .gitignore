@@ -30,3 +30,10 @@ pleach-history-scrub/
 *.bundle
 backup-pre-scrub.git/
 rewritten.git/
+
+# The umbrella's brand files arrive with a petals fetch and belong to the umbrella.
+# pleach's own product layer is the one part committed.
+/.brand/*
+!/.brand/products/
+/.brand/products/*
+!/.brand/products/pleach/

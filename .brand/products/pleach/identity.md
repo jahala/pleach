@@ -1,4 +1,4 @@
-# pleach — product identity
+# pleach, product identity
 
 A product layer over the plotplot umbrella. Deltas only; everything absent inherits the umbrella.
 
@@ -6,7 +6,7 @@ A product layer over the plotplot umbrella. Deltas only; everything absent inher
 |---|---|
 | Product | pleach |
 | Tagline | agents produce; code decides. |
-| Accent | #97539B Plum — composition / weaving (from the umbrella Product Accents table) |
+| Accent | `#779C46`, leaf green (from the umbrella Product Accents table) |
 | Commands | `pleach run` · `pleach validate` |
 
 ## Positioning
@@ -15,11 +15,16 @@ The deterministic conductor between **tend** (the feature ledger that decides wh
 
 ## Mark
 
-Two living branches *pleached* — trained and woven over-and-under — into one upright trunk: the **plum** strand (`#97539B`, the verified weave) and the **leaf-green** strand (`#4A9E3F`, the work being trained in). The weave says the name (pleaching: interleaving living branches into a single structure) and the bet — many agents’ branches, interwoven into one trunk only where they are verified. The lowercase wordmark `pleach` sits in ink beside it; the mark carries the colour, the word stays calm.
+Two branches cross once and grow into one stem that ends in a single bud, drawn in ink on a tile of
+pleach's bloom. Pleaching is the craft of weaving living branches into one structure. The bud says
+the rest: only what passed the weave ships.
+
+Files: `assets/pleach-mark.svg` (paper) · `assets/pleach-mark-night.svg` (soil-night). Both are the
+umbrella's own files at the tag `.petalsrc` pins. A new mark is made there and copied here.
 
 ## Logo usage
 
-- Minimum size: 20px mark height.
+- Minimum size: 16px mark height.
 - Clear space: half the mark height on every side.
-- Fills are exact — plum `#97539B` and leaf `#4A9E3F` on paper; on dark, plum holds and leaf brightens to `#9FD08A`. Never recolour outside these.
-- Never: stretch, rotate, add a third strand, outline the wordmark, or set the wordmark in anything but the body face.
+- Two values only: the tile `#779C46` and the ink `#1C1610`.
+- Never: stretch, rotate, add a third branch, or outline the wordmark.
