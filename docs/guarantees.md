@@ -59,7 +59,9 @@ verified branch on top with the conflict markers in the tree — so a worker
 integrates the sibling's change and the whole gate ladder judges the result. The
 close records `facts.base.kind: 'land-rebuild'`, and on publish the pin is
 cleared with `land-rebuild-done`; any other verdict keeps the pin for the next
-run. Nothing is published that a gate did not judge.
+run. Nothing is published that a gate did not judge: the commit that lands is the one
+the gates ran on, and a landing halted with Ctrl-C ends its gate, removes its stack and
+lands nothing.
 
 It holds a lock of its own beside the run's, so it never queues behind gates it has
 no stake in. Settled work lands while the run is still building the rest, two
@@ -205,7 +207,8 @@ worker with its output.
 `pleach stop plan.json` drains. The scheduler reads the stop marker in the same tick as
 its next launch decision, so nothing further starts and the in-flight nodes settle normally.
 
-`--now` adds the hard abort. An interrupted node settles `aborted`, its receipt written and
+`--now` adds the hard abort, the same as Ctrl-C on the run: it ends the running worker or gate
+instead of waiting it out. A second Ctrl-C kills pleach at once, with nothing tidied. An interrupted node settles `aborted`, its receipt written and
 its worktree kept on `quarantine/<id>`, never counted as a failure.
 
 A wedged worker never rides the attempt clock either: `--idle-ms` (default 10m) ends a wait

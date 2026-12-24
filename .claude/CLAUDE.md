@@ -35,11 +35,17 @@ quarantine, retry) is deterministic code; agent output is parsed evidence, never
 ## Architecture
 
 ```
-faces/     cli.ts                                  ← argv, exit codes, stdout/stderr discipline
-loop/      run-plan · run-node · run-work          ← the deterministic loop; composes injected seams + adapters
-adapters/  umbel · tend · git                      ← pluggable tool bridges (the runner + ledger ports)
-seams/     isolate · exec · lock · journal         ← pleach's own I/O, thin
-core/      plan · validate · classify · errors     ← pure, total
+faces/     cli · flags · help · verbs/*        ← argv, exit codes, stdout and stderr; one file per verb
+           config · wiring                     ← builds the seams and adapters a run is given
+loop/      run-plan → run-node → worker-turn → run-work    ← one plan, one node, one worker turn
+           gates · audit-ladder · settle-node  ← what a node must pass, and how it settles
+           land · land-gates · land-diagnosis  ← the composed stack, judged again
+           deps                                ← the port interfaces
+adapters/  umbel · direct-cli · scripted       ← runners
+           git · tend                          ← ledgers
+seams/     isolate                             ← git, in parts: worktrees, node trees, commits, history, landing
+           exec · lock · journal · receipts · redact · clean
+core/      plan · validate · classify · errors ← pure, total: the schema, the rules, the decisions
 ```
 
 Stack: Bun + `bun:test`, TypeScript strict, `zod` the only dependency, `biome`. Runtime substrate:
@@ -57,8 +63,7 @@ updated, the next session starts blind.
   no children, no dependency edges, no personas, and `tend2 lint` stays clean because the section simply
   reads as empty. A `- #id` list line under the heading works too (FORMAT.md §2.5); a bare line does not.
 - **Keep the renderer current.** `docs/tend2/loop.css` and `loop.js` are copies of tend2's shipped
-  `dist/`, not generated at view time, so they go stale silently as tend2 ships. Refresh them from the
-  installed tend2's `dist/` when pages look wrong.
+  renderer, so they go stale silently as tend2 ships. `tend2 upgrade docs/tend2` refreshes them.
 - **See where things stand:** `tend2 next docs/tend2` (stale stamps, what needs you) · `tend2 lint <page> --strict`.
 - **Before multi-file work,** find the loop that owns it (`ls docs/tend2/`). None → shape one: page first
   (Goal, How, Impact, `## Tests` with an evidence path per check, `## Needs`, `## For`, dated `## Tried`),
@@ -66,13 +71,13 @@ updated, the next session starts blind.
 - **Earn a pass:** `tend2 verify docs/tend2/<id>.tend2.html --repo-root . --runner "bun test {evidence}"`
   (`--check N` for one check; `--force` re-runs a fresh stamp). A hand-flipped `[x]` renders as a claim.
 - **Every handback ends with a dated `## Tried` line** — what was done, what was rejected and why.
-- **Conducted builds:** `tend2 emit-plan docs/tend2 --repo-root . --verify-bin /opt/homebrew/bin/tend2
+- **Conducted builds:** `tend2 emit-plan docs/tend2 --repo-root . --verify-bin tend2
   --runner "bun test {evidence}"` emits the pleach plan (known gaps: one node per loop, no phased nodes —
   see `docs/dogfood/make-plan.ts` for the hand-split shape used here).
 
 ## Gotchas
 
-- **The garden lives at `docs/tend2/`** (`tend2` is on PATH — `/opt/homebrew/bin/tend2`); the pages are
+- **The garden lives at `docs/tend2/`** (`tend2` is on PATH); the pages are
   self-contained (loop.css/loop.js live inside `docs/tend2/`). Stamps live in the page and are
   content-keyed — editing evidence re-opens its check; re-migration resets un-earned state. The v1 garden
   is FROZEN history at `docs/tend/` — never run a formatter over either garden (`biome.json` includes
