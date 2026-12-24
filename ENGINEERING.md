@@ -186,9 +186,11 @@ raise a timeout to "fix" a flake — find the race.
 - Work in *this* repo lands on `master` via short-lived branches. Work in **umbel** and
   **tend** is PRs only, never direct pushes; cite the ledger/letter item each PR answers.
 - CI (GitHub Actions): typecheck + lint + the test suite on ubuntu. A second job builds umbel at a
-  pinned commit and runs the suites that drive the real runner; the weekly canary runs them against
-  umbel's default branch (D25). The suites that also need a tend module run locally only. Proof runs
-  are manual.
+  pinned commit and runs the suites that drive the real runner (D25). The suites that also need a tend
+  module, the tend2 canary (`scripts/canary.sh`) and proof runs are run by hand, on a machine.
+- A workflow builds, tests or publishes this repository's own software, on a change or a request and never
+  on a timer (D76). GitHub's terms ask for the first, and a timer nobody reads is a burden with no use.
+  `test/integration/workflows.test.ts` holds it.
 - Docs: decisions → this file or `docs/plan.md` the moment they're made; agent reports →
   `docs/research/`, which is gitignored and stays local.
 - No `console.log` in committed code. The journal seam is the only runtime narrator; stderr only —

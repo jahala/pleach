@@ -67,12 +67,13 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 
 ### Changed
 - The run log says a node was verified on a local branch, where it said "published" (D50).
-- CI runs the suites that drive the real umbel binary, against a pinned umbel commit on every push and against umbel's default branch weekly. It installs with `--frozen-lockfile`. On CI the canary fails when it cannot resolve tend2, where it used to skip and report green (D25).
+- CI runs the suites that drive the real umbel binary, against a pinned umbel commit on every push. It installs with `--frozen-lockfile`. On CI the canary fails when it cannot resolve tend2, where it used to skip and report green (D25).
 - The architecture rules in ENGINEERING.md are a test. `pleach <unknown-verb>` names the verb as unknown even with no plan path after it (D26).
 
 ### Removed
 - The retired tend v1 skills under `.claude/skills/tend*`. tend v1 is sunset upstream; `pleach-plan` is the one skill this repository ships.
 - The project page in this repository and the workflow that published it. The page is at https://plotplot.ai/pleach/.
+- The weekly GitHub Actions workflow. It tested nothing a pull request does not, and a workflow here no longer runs on a timer (D76).
 - The old brand layer. `.brand/` holds pleach's own colours and identity, and the rest comes from the umbrella.
 
 ## [1.0.0] - 2026-09-20

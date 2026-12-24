@@ -397,7 +397,7 @@ checkpoint but have different lifetimes and trust domains.**
   had one, so all five scheduled runs reported green having checked nothing. **Fix:** the fake worker
   writes its pid and the dead test kills that process during a delayed reply; CI's `runner` job builds
   umbel at a pinned commit and runs every suite that needs only umbel, and the canary's `umbel-head`
-  job runs them weekly against umbel's default branch; on CI the canary builds tend2 and fails when it
+  job runs them weekly against umbel's default branch (removed in D76); on CI the canary builds tend2 and fails when it
   cannot; CI installs with `--frozen-lockfile`. Tests: `test/integration/umbel-seam.test.ts`,
   `test/integration/ci-runner.test.ts`.
 - **D26 ◦ [audit] The doctrine was prose.** Repository audit 2026-09-23. ENGINEERING.md's layer rules
@@ -768,6 +768,13 @@ checkpoint but have different lifetimes and trust domains.**
   place. It asks the receipts, never the branch's age: the tip must be a tree a receipt recorded, and
   every doubt keeps the branch and says why. The repository's hooks run. Tests:
   `test/unit/quarantine.test.ts`, `test/e2e/clean-quarantine.test.ts`.
+- **D76 ⚠ [audit] A weekly workflow used GitHub Actions for nothing.** Checked on 2026-12-24 against
+  GitHub's terms for Actions (in force from 2026-08-27), after the account's suspension. The CI workflow is
+  what they allow: this repository's own tests, under three minutes on each change. `canary.yml` ran on a
+  timer, failed every Monday for months because half of it checks out a private repository, and its other
+  half repeated what a pull request that moves `UMBEL_REF` tests anyway. **Fix:** `canary.yml` is gone,
+  every workflow may only read, stops at 15 minutes, and drops a pull request's older run when a newer one
+  starts, and a test refuses a timer. Test: `test/integration/workflows.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 
