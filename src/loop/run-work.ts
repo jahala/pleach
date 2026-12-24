@@ -76,13 +76,8 @@ export interface RunWorkOpts {
 // no single base prompt; their per-phase prompts are sent inside runWork, so
 // promptFor returns just the evidence framing for those shapes (used only when
 // worker-turn re-prompts — which only happens for {prompt} and {test,phases}).
-// Each attempt is a fresh worker, so the section says what it starts from: a
-// note sent to the previous attempt went with that worker (D21).
-const FRESH_START =
-  'This attempt starts from the prompt and this evidence alone; notes sent to a previous attempt did not survive it.';
-
 function withEvidence(base: string, evidence: string): string {
-  return `${base}\n\n--- previous attempt failed; fix this and continue ---\n${FRESH_START}\n${evidence}`;
+  return `${base}\n\n--- where this attempt starts ---\n${evidence}`;
 }
 
 export function promptFor(node: Node, evidence?: string): string {

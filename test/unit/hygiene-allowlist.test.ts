@@ -117,6 +117,19 @@ describe('the secrets battery allowlists documented example credentials (D19)', 
     }
   });
 
+  test('an example assigned without quotes passes, and one character away is refused (D93)', () => {
+    for (const ex of EXAMPLES) {
+      for (const name of ['AWS_ACCESS_KEY_ID=', '--token=']) {
+        expect({ example: ex.name, finding: scan(`+${name}${ex.value}`) }).toEqual({
+          example: ex.name,
+          finding: null,
+        });
+      }
+    }
+    const aws = EXAMPLES[0]?.value ?? '';
+    expect(scan(`+AWS_ACCESS_KEY_ID=${oneOff(aws)}`)?.kind).toBe('secret');
+  });
+
   test('every documented example is vendored with a source page on its vendor docs host', () => {
     const entries = hygiene.DOCUMENTED_EXAMPLE_CREDENTIALS;
     expect(entries).toBeArray();

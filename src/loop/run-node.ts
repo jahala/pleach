@@ -5,6 +5,7 @@ import {
   outputTail,
   rebuildEvidence,
   resumeEvidence,
+  retryEvidence,
 } from '../core/evidence.ts';
 import type { AuditResult, Node } from '../core/plan.ts';
 import { AUDIT_READS_FROM_MS, recordPrinted } from '../core/proof-record.ts';
@@ -212,7 +213,8 @@ function firstWords(attempt: Attempt, { iso }: NodeTree, fresh: boolean): string
   } else if (attempt.number === 1 && iso.conflictFiles.length > 0) {
     merges = `Resolve merge conflicts in: ${iso.conflictFiles.join(', ')}`;
   }
-  return mergeEvidence(attempt.evidence, mergeEvidence(resumed, merges));
+  const failed = attempt.evidence !== undefined ? retryEvidence(attempt.evidence) : undefined;
+  return mergeEvidence(failed, mergeEvidence(resumed, merges));
 }
 
 // Setup is idempotent by contract, so a retry runs it again in the same tree. A
@@ -293,8 +295,10 @@ async function stageDelivery(
   const files = await collectDelivery(deps, node, iso.cwd, result.filesTouched);
   await deps.isolate.stage(iso.cwd, files);
   // The receipt counts what the index holds (D19): a path the worker named but
-  // never changed was handed to staging and staged nothing.
-  facts.stagedFiles = await deps.isolate.stagedPaths(iso.cwd);
+  // never changed was handed to staging and staged nothing. Counted from the
+  // verified base, so what a red phase sealed is in it (D92).
+  const delivered = await deps.isolate.changedSince(iso.cwd, iso.base);
+  facts.stagedFiles = delivered;
 
   const closeHygiene = await openGate(deps.journal, node.id, number, 'hygiene');
   const dirty = await scanHygiene(deps, node, iso, files, saidBy(result));
@@ -307,7 +311,7 @@ async function stageDelivery(
   }
   facts.gates.push({ gate: 'hygiene', exitCode: 0 });
   await closeHygiene(0);
-  return { kind: 'go', value: files };
+  return { kind: 'go', value: delivered };
 }
 
 async function smokeGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEnd | null> {

@@ -1,10 +1,11 @@
 import { AuditRefusedError, IsolateCatastrophicError } from '../core/errors.ts';
 import { outputTail } from '../core/evidence.ts';
 import type { Node, Plan } from '../core/plan.ts';
-import { type GateRecord, mintReceipt } from '../core/receipt.ts';
+import { type GateRecord, mintReceipt, type Receipt } from '../core/receipt.ts';
 import type { Redaction } from '../core/redact.ts';
 import { validatePlan } from '../core/validate.ts';
 import { unverifiedVerdict } from '../core/verdicts.ts';
+import { keepArtifactsOrJournal } from './artifacts.ts';
 import type { RunNodeResult } from './attempt.ts';
 import { runAuditLadder } from './audit-ladder.ts';
 import { type ClosedSet, resolveBases, seedClosure } from './closed-set.ts';
@@ -275,6 +276,7 @@ async function publishClose(
   // Published, so the receipt its trailer pins is written whatever the ledger
   // said (D59).
   const patch = await patchRefs(deps.isolate, iso.cwd, sha);
+  await dropEarlierArtifacts(close, outcome, receipt);
   await writeReceiptOrJournal(deps, node.id, { ...receipt, refs: { diffRef: sha, ...patch } });
 
   if (decision?.closed) {
@@ -310,11 +312,22 @@ async function quarantineClose(
   await journalVerdict(close, outcome, close.base);
   const receipt = mintReceipt(factsOf(close, outcome));
   const refs = await quarantineTree(deps, plan, node, iso, receipt, { audited: true });
+  await dropEarlierArtifacts(close, outcome, receipt);
   await writeReceiptOrJournal(deps, node.id, {
     ...receipt,
     ...(refs !== undefined ? { refs } : {}),
   });
   return { node: node.id, status: 'quarantined', receipt: receipt.sha256 };
+}
+
+// A re-audit runs no smoke and no worker, so it has nothing to keep. What the
+// build kept stays under the build's own name and is no longer the latest (D91).
+async function dropEarlierArtifacts(
+  { deps, node }: Close,
+  outcome: RunNodeResult,
+  receipt: Receipt,
+): Promise<void> {
+  await keepArtifactsOrJournal(deps, node, undefined, outcome, receipt);
 }
 
 // ── what the verb stands on ──────────────────────────────────────────────────

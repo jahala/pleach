@@ -172,4 +172,15 @@ describe('pleach stop — the drain marker, through the real lock seam', () => {
     expect(stop.stderr).toMatch(/no run holds the lock/);
     expect((await pleachFiles(repo)).some((f) => f.endsWith('.stop'))).toBe(false);
   }, 20000);
+
+  test('D90: a stop meant for a run that died does not drain the next one', async () => {
+    const dead = await startHolder(repo, SOURCE);
+    expect((await pleach(['stop', planPath, '--repo-root', repo], repo)).code).toBe(0);
+    dead.kill('SIGKILL');
+    await dead.exited;
+
+    const run = await pleach(['run', '--no-redact', planPath, '--repo-root', repo], repo);
+    expect(JSON.parse(run.stdout)).toMatchObject({ closed: ['only'], skipped: [] });
+    expect(run.code).toBe(0);
+  }, 20000);
 });

@@ -65,6 +65,23 @@ describe('checkDiffHygiene (§E)', () => {
     expect(r?.evidence).toContain('src/config.ts');
   });
 
+  test('a name that only holds a Stripe prefix is no key, and a key after a line break is (D93)', () => {
+    const prefix = `sk_${'test'}_`;
+    const added = (text: string) =>
+      checkDiffHygiene({
+        workKind: 'prompt',
+        stagedFiles: ['src/a.ts'],
+        diff: `+++ b/src/a.ts\n+${text}`,
+        numstat: [NUM('src/a.ts', 1, 0)],
+        finalMessage: '',
+      });
+    expect(added(`const ta${prefix}shouldRejectExpiredTokensAtLogin = 1;`)).toBeNull();
+    const key = `${prefix}9aZ8bY7cX6dW5eV4fU3gT2hS`;
+    for (const text of [key, `"${key}"`, `my_${key}`, `"first\\n${key}"`]) {
+      expect({ text, kind: added(text)?.kind }).toEqual({ text, kind: 'secret' });
+    }
+  });
+
   test('a private key block is a secrets failure', () => {
     const diff = '+++ b/deploy/key.pem\n+-----BEGIN RSA PRIVATE KEY-----\n+abc\n';
     const r = checkDiffHygiene({

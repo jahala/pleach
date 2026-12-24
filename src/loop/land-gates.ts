@@ -1,3 +1,4 @@
+import { commandFault } from '../core/argv.ts';
 import { LandBlockedError } from '../core/errors.ts';
 import { tail } from '../core/evidence.ts';
 import type { Plan } from '../core/plan.ts';
@@ -6,7 +7,7 @@ import type { StackRed } from '../core/rebuild.ts';
 import { rehash } from '../core/receipt.ts';
 import type { TreeCommand } from './composition.ts';
 import type { ConductorDeps, ExecResult, LandRef, LandStack } from './deps.ts';
-import { guardedExec, haltedMidCommand, shellGuardRefusal } from './gates.ts';
+import { guardedExec, haltedMidCommand } from './gates.ts';
 
 // ── the land gate (§A: verify the composition, refuse all) ───────────────────
 //
@@ -178,13 +179,12 @@ export async function refuseUnrunnable(
   await refuseGate(landing, { command, exitCode: -1, outputTail: refusal }, reason);
 }
 
-// The first gate that cannot run, and why. `run --land` asks before it builds
-// anything: hours of work are a dear way to learn of a stray `&&` (D88).
+// The first gate that cannot run, and why.
 export function unrunnable(
   commands: readonly string[],
 ): { command: string; refusal: string; reason: string } | null {
   for (const command of commands) {
-    const refusal = shellGuardRefusal(command);
+    const refusal = commandFault(command);
     if (refusal === null) continue;
     return { command, refusal, reason: `land gate '${command}' cannot be run: ${refusal}` };
   }

@@ -24,6 +24,7 @@ import {
   runSmokes,
   type Sink,
   sealedRecords,
+  unrunnable,
 } from './land-gates.ts';
 import { reopenStale } from './redispatch.ts';
 
@@ -92,6 +93,15 @@ export async function landPlan(
 }
 
 // ── what may land ────────────────────────────────────────────────────────────
+
+// What the plan and the flags alone say can never land. `run --land` asks before
+// it builds anything: hours of work are a dear way to learn of a stray `&&` or a
+// mistyped id (D88, D89).
+export function refuseUnlandable(plan: Plan, opts: Pick<LandOpts, 'sinks' | 'landGates'>): void {
+  sinksToLand(plan, opts.sinks);
+  const gate = unrunnable(opts.landGates ?? []);
+  if (gate !== null) throw new LandBlockedError(gate.reason);
+}
 
 // The operator's named subset (D18) or the plan's own sinks. An id that is no
 // node of the plan is refused before the lock: nothing the ledger says can make

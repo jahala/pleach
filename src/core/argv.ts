@@ -77,7 +77,8 @@ export function shellOperatorTokens(tokens: readonly string[]): string[] {
 // Why `command` cannot be exec'd without a shell, or null when it can — the one
 // wording the exec guard and `validatePlan` share (ledger D19), so a plan
 // refused at validate reads exactly as it would have at exec. Tokenises with
-// toArgv, so malformed quoting throws ArgvParseError as it would at exec.
+// toArgv, so malformed quoting throws ArgvParseError as it would at exec;
+// commandFault answers with that too.
 export function shellOperatorRefusal(command: string): string | null {
   const ops = shellOperatorTokens(toArgv(command));
   if (ops.length === 0) return null;
@@ -86,4 +87,14 @@ export function shellOperatorRefusal(command: string): string | null {
     `without a shell (arg-array; contract exec semantics). For shell features, ` +
     `wrap the command: bash -lc '<command>'`
   );
+}
+
+// Why exec could never run `command`, or null when it can.
+export function commandFault(command: string): string | null {
+  try {
+    return shellOperatorRefusal(command);
+  } catch (err) {
+    if (err instanceof ArgvParseError) return `cannot be tokenised: ${err.message}`;
+    throw err;
+  }
 }

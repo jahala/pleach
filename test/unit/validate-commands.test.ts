@@ -20,7 +20,7 @@ import { PlanInvalidError } from '../../src/core/errors.ts';
 import { PlanSchema } from '../../src/core/plan.ts';
 import { validatePlan } from '../../src/core/validate.ts';
 import { validateReport } from '../../src/faces/verbs/validate.ts';
-import { shellGuardRefusal } from '../../src/loop/gates.ts';
+import { guardedExec } from '../../src/loop/gates.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { makeHarness } from '../loop/harness.ts';
 
@@ -68,15 +68,29 @@ function refusal(p: ReturnType<typeof plan>): PlanInvalidError | null {
 
 // The exec guard's own explanation, without its subject word: the part both
 // sites must share verbatim ("contains bare shell operator(s): … bash -lc …").
-function guardBody(command: string): string {
-  const message = shellGuardRefusal(command);
+async function guardBody(command: string): Promise<string> {
+  const message = await refusedAtExec(command);
   expect(message).not.toBeNull();
   return String(message).slice(String(message).indexOf('contains bare shell operator'));
 }
 
+// What the exec path says instead of running `command`; null when it ran it.
+async function refusedAtExec(command: string): Promise<string | null> {
+  let ran = false;
+  const { output } = await guardedExec(
+    async () => {
+      ran = true;
+      return { output: '', stdout: '', exitCode: 0 };
+    },
+    command,
+    { cwd: '.', timeoutMs: 1000 },
+  );
+  return ran ? null : output;
+}
+
 describe('validatePlan — bare shell operators in plan commands', () => {
   for (const field of FIELDS) {
-    test(`refuses an operator in ${field}, naming the node, the field and exec's message`, () => {
+    test(`refuses an operator in ${field}, naming the node, the field and exec's message`, async () => {
       const command = 'bun test && echo done';
       const err = refusal(plan([nodeWith('n1', field, command)]));
 
@@ -85,7 +99,7 @@ describe('validatePlan — bare shell operators in plan commands', () => {
       const reason = err?.reasons[0] as string;
       expect(reason).toContain("node 'n1'");
       expect(reason).toContain(field);
-      expect(reason).toContain(guardBody(command));
+      expect(reason).toContain(await guardBody(command));
     });
 
     test(`accepts the escape hatch in ${field}: bash -lc '<command>'`, () => {
@@ -93,7 +107,7 @@ describe('validatePlan — bare shell operators in plan commands', () => {
     });
   }
 
-  test('refuses exactly what the exec guard refuses — one tokenizer, one rule', () => {
+  test('refuses exactly what the exec guard refuses — one tokenizer, one rule', async () => {
     const corpus = [
       'bun test && echo done',
       'bun test || true',
@@ -111,13 +125,13 @@ describe('validatePlan — bare shell operators in plan commands', () => {
       'bun test',
     ];
     for (const command of corpus) {
-      const refusedAtExec = shellGuardRefusal(command) !== null;
+      const refused = (await refusedAtExec(command)) !== null;
       for (const field of FIELDS) {
         const refusedAtValidate = refusal(plan([nodeWith('n', field, command)])) !== null;
         expect({ command, field, refused: refusedAtValidate }).toEqual({
           command,
           field,
-          refused: refusedAtExec,
+          refused,
         });
       }
     }

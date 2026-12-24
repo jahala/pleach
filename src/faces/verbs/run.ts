@@ -1,9 +1,8 @@
 import { cpus } from 'node:os';
 import { missingCastVariable } from '../../core/cast.ts';
-import { CastEnvError, LandBlockedError } from '../../core/errors.ts';
+import { CastEnvError } from '../../core/errors.ts';
 import type { RunSummary } from '../../loop/deps.ts';
-import { landPlan } from '../../loop/land.ts';
-import { unrunnable } from '../../loop/land-gates.ts';
+import { landPlan, refuseUnlandable } from '../../loop/land.ts';
 import { runPlan } from '../../loop/run-plan.ts';
 import type { Flags } from '../flags.ts';
 import { readPlan } from '../plan-file.ts';
@@ -43,9 +42,8 @@ export async function verbRun(planPath: string, flags: Flags): Promise<number> {
     (name) => process.env[name],
   );
   if (missing !== null) throw new CastEnvError(missing.cast, missing.variable);
-  const badGate = flags.land ? unrunnable(flags.landGates ?? []) : null;
-  if (badGate !== null) throw new LandBlockedError(badGate.reason);
   const signal = teardownOnSignal();
+  if (flags.land) refuseUnlandable(plan, flags);
 
   // issue #70: the plan is re-read before each launch decision, so a conductor
   // can recast an auditor or correct a prompt on a node that has not started.
@@ -82,9 +80,16 @@ export async function verbRun(planPath: string, flags: Flags): Promise<number> {
   // --land: a fully-verified close lands in the same invocation; a red run
   // never lands (the summary alone says why).
   if (flags.land && code === 0) {
-    const land = await landPlan(currentPlan, deps, landOpts(flags, signal));
-    process.stdout.write(`${JSON.stringify({ ...summary, land })}\n`);
-    return 0;
+    try {
+      const land = await landPlan(currentPlan, deps, landOpts(flags, signal));
+      process.stdout.write(`${JSON.stringify({ ...summary, land })}\n`);
+      return 0;
+    } catch (err) {
+      // The run is done whatever becomes of its landing, so its summary is said
+      // before the refusal is (D89).
+      process.stdout.write(`${JSON.stringify(summary)}\n`);
+      throw err;
+    }
   }
   process.stdout.write(`${JSON.stringify(summary)}\n`);
   return code;
