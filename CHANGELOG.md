@@ -25,6 +25,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - Worker sessions are named after their plan and node, so `umbel ls` says whose each one is (D74).
 - `pleach clean --quarantine` removes the failed trees a later close has replaced, and says why each other one stays (D75).
 - A slow check no longer runs again on files it has already proven. When the smoke's verifier writes a proof record, the audit and the landing pass it back, and the verifier runs the evidence again only if something differs. The verdict and the landing say what was read and not run (D78).
+- One cap for every run of a repository: `maxWorkers` in `pleach.config.ts`, or `--max-workers N`. Runs that start at the same time share it, linked worktrees included, and a run with no slot waits its turn (D79).
 - Nodes that pass alone and fail together no longer need a hand merge. `pleach land` pins the ones that bring the red, the next `pleach run` rebuilds them on the others' work, told which check failed and what it printed, and the checks of that work must pass with the node's own (D77).
 - `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 

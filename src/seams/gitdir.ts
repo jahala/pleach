@@ -31,3 +31,17 @@ export function resolveGitDir(repoRoot: string): string {
   }
   return isAbsolute(match[1]) ? match[1] : join(root, match[1]);
 }
+
+// The git directory all worktrees of a repository share: what a linked
+// worktree's own git dir names in its `commondir` file, and the git dir itself
+// anywhere else.
+export function resolveCommonGitDir(repoRoot: string): string {
+  const gitDir = resolveGitDir(repoRoot);
+  let common: string;
+  try {
+    common = readFileSync(join(gitDir, 'commondir'), 'utf8').trim();
+  } catch {
+    return gitDir;
+  }
+  return resolve(gitDir, common);
+}

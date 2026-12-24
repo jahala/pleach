@@ -237,6 +237,21 @@ run, `environment` when the environment cannot run the gate. No further attempt 
 no worker is re-prompted. A gate that ran and failed is different: that still retries the
 worker with its output.
 
+## Several runs share one cap
+
+`maxConcurrency` counts the nodes of one run, so three plans running at once can start three times
+that many workers on one machine and one subscription. `maxWorkers` in `pleach.config.ts`, or
+`--max-workers N`, counts the nodes in flight across every run of the repository (D79). Runs
+started from its linked worktrees count too. `maxConcurrency` still holds within each run.
+
+A node holds one slot from its start until its tree is gone, gates included. A run that finds none
+waits, says so, and looks again every second; `pleach stop` and Ctrl-C end the wait. A run with no
+slot at all goes before one that has some, so a long plan cannot shut a short one out. When a run
+is killed, the next one takes over its slots.
+
+Only runs that have a cap count, so set it in the config, where every run reads it. Runs with
+different caps each keep to their own number. A landing takes no slot.
+
 ## Halting a run never loses a node's work
 
 `pleach stop plan.json` drains. The scheduler reads the stop marker in the same tick as

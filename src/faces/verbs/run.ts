@@ -27,7 +27,8 @@ export function summaryExitCode(summary: RunSummary): number {
 
 export async function verbRun(planPath: string, flags: Flags): Promise<number> {
   const plan = await readPlan(planPath);
-  const { deps, providers, casts } = await depsFromFlags(flags);
+  const { deps, providers, casts, ...config } = await depsFromFlags(flags);
+  const maxWorkers = flags.maxWorkers ?? config.maxWorkers;
   // The redactor must work before the lock is taken and any journal line is
   // written — a run that cannot redact refuses here, not mid-run (issue #107).
   await assertRedactionReady(deps, flags);
@@ -62,6 +63,7 @@ export async function verbRun(planPath: string, flags: Flags): Promise<number> {
       : {}),
     ...(flags.settleMs !== undefined ? { settleMs: flags.settleMs } : {}),
     ...(flags.maxConcurrency !== undefined ? { maxConcurrency: flags.maxConcurrency } : {}),
+    ...(maxWorkers !== undefined ? { maxWorkers } : {}),
     ...(flags.timeoutMs !== undefined ? { defaultTimeoutMs: flags.timeoutMs } : {}),
     ...(flags.fallbackProvider !== undefined ? { fallbackProvider: flags.fallbackProvider } : {}),
     ...(flags.fresh ? { fresh: true } : {}),

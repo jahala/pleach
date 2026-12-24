@@ -25,8 +25,9 @@ export async function depsFromFlags(flags: Flags): Promise<{
   deps: ConductorDeps;
   providers?: KnownProviders;
   casts?: Record<string, Cast>;
+  maxWorkers?: number;
 }> {
-  const { runner, ledger, providers, casts } = await resolveSeams(seamsOpts(flags));
+  const { runner, ledger, providers, casts, maxWorkers } = await resolveSeams(seamsOpts(flags));
   const deps = buildDeps({
     repoRoot: flags.repoRoot,
     runner,
@@ -45,7 +46,12 @@ export async function depsFromFlags(flags: Flags): Promise<{
           },
         }),
   });
-  return { deps, providers, ...(casts !== undefined ? { casts } : {}) };
+  return {
+    deps,
+    providers,
+    ...(casts !== undefined ? { casts } : {}),
+    ...(maxWorkers !== undefined ? { maxWorkers } : {}),
+  };
 }
 
 // The redaction this run writes under: the explicit `--no-redact` opt-out, or

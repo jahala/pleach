@@ -30,6 +30,9 @@ export interface PleachConfig {
   // model and env this environment reaches it by — two casts can reach two
   // endpoints of one provider.
   casts?: Record<string, Cast>;
+  // The most nodes in flight at once across every run of this repository that
+  // has a cap (D79). `--max-workers` wins over it.
+  maxWorkers?: number;
 }
 
 export interface ResolveSeamsOpts {
@@ -96,6 +99,10 @@ async function loadConfig(path: string, required: boolean): Promise<PleachConfig
   if (typeof l.emitVerdict !== 'function') {
     throw new ConfigError(path, 'ledger must implement emitVerdict(verdict, source)');
   }
+  const { maxWorkers } = raw as Record<string, unknown>;
+  if (maxWorkers !== undefined && !(Number.isInteger(maxWorkers) && Number(maxWorkers) > 0)) {
+    throw new ConfigError(path, 'maxWorkers must be a whole number, 1 or more');
+  }
 
   return raw as PleachConfig;
 }
@@ -110,6 +117,8 @@ export interface ResolveSeamsResult {
   providers?: KnownProviders;
   // The config's casts, so the run face can check their variables up front.
   casts?: Record<string, Cast>;
+  // The config's cap on the repository's nodes in flight (D79).
+  maxWorkers?: number;
 }
 
 // Wrap a runner with the config's casts (issue #146): a spawn whose provider
@@ -166,6 +175,7 @@ export async function resolveSeams(opts: ResolveSeamsOpts): Promise<ResolveSeams
         configPath,
       ),
       casts,
+      ...(config.maxWorkers !== undefined ? { maxWorkers: config.maxWorkers } : {}),
     };
   }
 

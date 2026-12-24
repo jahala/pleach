@@ -275,8 +275,12 @@ export interface PleachConfig {
       env?: Record<string, string | { fromEnv: string }>;
     }
   >;
+  maxWorkers?: number;
 }
 ```
+
+`maxWorkers` caps the nodes in flight across every run of the repository; see
+[one cap for every run](guarantees.md#several-runs-share-one-cap).
 
 `resolveSeams` resolves a runner and ledger in this precedence order:
 

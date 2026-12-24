@@ -343,7 +343,7 @@ export interface LockHandle {
 }
 
 export interface LockSeam {
-  // O_EXCL pid lockfile per (repoRoot, source). Throws LockHeldError when a
+  // One pid lockfile per (repoRoot, source). Throws LockHeldError when a
   // live process holds it; takes over a stale lock (ledger B4).
   acquire(repoRoot: string, source: string): Promise<LockHandle>;
   // The landing's own lock, beside the run's (ledger D18). A landing writes
@@ -363,6 +363,18 @@ export interface LockSeam {
   // Consume the marker, so the run that drained does not leave the next one
   // stopped before it starts. Nothing to consume is an answer, not a failure.
   clearStop(repoRoot: string, source: string): Promise<void>;
+  // The worker slots every run of this repository shares (ledger D79).
+  workerSlots(repoRoot: string, cap: number): WorkerSlots;
+}
+
+// One run's hold on the slots. Never more than `cap` are held at once by all
+// runs that name that cap.
+export interface WorkerSlots {
+  // A slot, or null when there is none to be had now. Null can also mean that a
+  // run with no slot at all is waiting, and goes first.
+  take(): Promise<LockHandle | null>;
+  // The run is over: gives back what it holds, and stops waiting.
+  close(): Promise<void>;
 }
 
 export interface JournalSeam {
