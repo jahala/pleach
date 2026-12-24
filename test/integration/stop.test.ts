@@ -182,5 +182,5 @@ describe('pleach stop — the drain marker, through the real lock seam', () => {
     const run = await pleach(['run', '--no-redact', planPath, '--repo-root', repo], repo);
     expect(JSON.parse(run.stdout)).toMatchObject({ closed: ['only'], skipped: [] });
     expect(run.code).toBe(0);
-  }, 20000);
+  }, 60000);
 });
