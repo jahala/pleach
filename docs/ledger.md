@@ -798,6 +798,21 @@ checkpoint but have different lifetimes and trust domains.**
   `pleach audit` offers none: it is run because an answer was missing. Tests:
   `test/unit/proof-record.test.ts`, `test/loop/proof-record.test.ts`,
   `test/integration/proof-record.test.ts` (the real tend2).
+- **D79 ◦ [issue #178] Nothing capped the workers of several runs together.** `maxConcurrency` counts one
+  run's nodes, so plans running at the same time in one repository multiplied it, on one machine and one
+  subscription. **Fix:** worker slots, one pid file each in the git dir that all worktrees share. A node
+  takes one before it starts and gives it back once its tree is gone. A run holding none leaves a wait file,
+  and a run that holds some takes no more while it is there; without that, the run that frees a slot always
+  wins it back. The cap is `maxWorkers` in the config or `--max-workers`, never in the plan: it belongs to
+  the machine. `--max-concurrency 1.5` meant 2; both caps now refuse anything but a whole number. Tests:
+  `test/integration/worker-slots.test.ts`, `test/loop/worker-slots.test.ts`, `test/e2e/worker-slots.test.ts`,
+  `test/unit/flags.test.ts`.
+- **D80 ⚠ [review] Two runs could both take over one dead run's lock.** Each read the dead pid, each deleted
+  the file, and the second deletion removed the first one's new lock, so two conductors ran one plan (B4's
+  own promise). The file was also empty for a moment after it was made, and an empty file read as a dead
+  holder. **Fix:** `seams/pid-file.ts`, used by the run lock, the landing lock and the worker slots. A file
+  appears with its pid already in it, and a dead one is replaced under a guard, so one taker wins. Test:
+  `test/integration/pid-file.test.ts`, six processes racing for one dead holder.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

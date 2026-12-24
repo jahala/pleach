@@ -78,6 +78,9 @@ pleach clean                    Sweep a killed run's stale locks, orphaned workt
 
 `pleach --help` carries every flag, default and exit code.
 
+Several plans can run at once in one repository. `maxWorkers` in `pleach.config.ts` caps the nodes
+in flight across all of them ([how](docs/guarantees.md#several-runs-share-one-cap)).
+
 `pleach run --only a,b` runs just the named nodes and the unbuilt dependencies they need —
 nothing else is scheduled, closed dependencies are used as bases, and an id not in the plan
 refuses with exit 2. With `--land` the named ids become the landing's sinks. A node the subset

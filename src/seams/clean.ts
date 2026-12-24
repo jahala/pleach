@@ -11,28 +11,35 @@ import { dirname, join } from 'node:path';
 import type { QuarantineBranch } from '../core/quarantine.ts';
 import type { ExecFn } from '../loop/deps.ts';
 import { gitWith } from './git.ts';
-import { resolveGitDir } from './gitdir.ts';
-import { isAlive, readPid } from './lock.ts';
+import { resolveCommonGitDir, resolveGitDir } from './gitdir.ts';
+import { isAlive, readPid } from './pid-file.ts';
 import { worktreeHomeFor } from './worktree-home.ts';
 
 // <git-dir>/pleach-<12 hex>.lock and its landing twin `.lock.land` (D18) —
 // dead holder → unlink; live holder → reported, never touched (a live lock
 // means a run or a landing may be in flight). The drain marker `.lock.stop`
 // is not a lock: it holds no pid, and sweeping it would silently cancel an
-// operator's stop. `dryRun` classifies and reports the same paths, unlinking
+// operator's stop. The worker slots and wait files (D79) go by the same rule.
+// `dryRun` classifies and reports the same paths, unlinking
 // nothing — the face's `--dry-run` lists without changing.
 export async function sweepStaleLocks(
   repoRoot: string,
   opts: { dryRun?: boolean } = {},
 ): Promise<{ removed: string[]; live: string[] }> {
   const gitDir = resolveGitDir(repoRoot);
+  const commonDir = resolveCommonGitDir(repoRoot);
   const removed: string[] = [];
   const live: string[] = [];
   // Total: a non-repo (no git dir) simply has nothing to sweep.
-  const entries = await readdir(gitDir).catch(() => [] as string[]);
-  for (const name of entries) {
-    if (!/^pleach-[0-9a-f]{12}\.lock(\.land)?$/.test(name)) continue;
-    const path = join(gitDir, name);
+  const named = async (dir: string, pattern: RegExp) =>
+    (await readdir(dir).catch(() => [] as string[]))
+      .filter((name) => pattern.test(name))
+      .map((name) => join(dir, name));
+  const paths = [
+    ...(await named(gitDir, /^pleach-[0-9a-f]{12}\.lock(\.land)?$/)),
+    ...(await named(commonDir, /^pleach-slot-.+\.lock$/)),
+  ];
+  for (const path of paths) {
     const pid = await readPid(path);
     if (pid !== null && isAlive(pid)) {
       live.push(path);

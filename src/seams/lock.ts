@@ -1,24 +1,19 @@
 import { createHash } from 'node:crypto';
-import { open, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LockHeldError, type LockKind, NoRunError } from '../core/errors.ts';
 import type { LockHandle, LockSeam } from '../loop/deps.ts';
 import { resolveGitDir } from './gitdir.ts';
+import { isAlive, readPid, takePidFile } from './pid-file.ts';
+import { workerSlots } from './worker-slots.ts';
 
-// ledger: B4 — O_EXCL pid lockfile per (repoRoot, source); stale-lock takeover.
+// ledger: B4 — one pid lockfile per (repoRoot, source); stale-lock takeover.
 //
 // Lockfile path: <git-dir>/pleach-<sha1(source) first 12 hex>.lock, where
 // <git-dir> is <repoRoot>/.git when that is a directory, or the directory a
 // linked worktree's `.git` FILE points at (`gitdir: <path>`). Locking stays
 // per-checkout either way: same repoRoot → same git dir → same lock.
-// Content: the acquiring process's pid as a decimal string.
-//
-// Acquire protocol:
-//   1. Try to open with O_EXCL (atomic, no TOCTOU).
-//   2. EEXIST → read the existing pid.
-//      a. process.kill(pid, 0) succeeds (or EPERM) → live holder → throw LockHeldError.
-//      b. ESRCH → stale → unlink + retry wx once.
-//   3. Write our pid and return a handle whose release() unlinks the file.
+// What the file holds and how a dead holder is replaced: pid-file.ts.
 
 function lockPath(repoRoot: string, source: string): string {
   const sha = createHash('sha1').update(source).digest('hex').slice(0, 12);
@@ -83,79 +78,16 @@ export async function signalRun(
   return pid;
 }
 
-// Returns true on success, false on EEXIST; re-throws other errors.
-async function tryAcquireExcl(path: string): Promise<boolean> {
-  try {
-    // 'wx' = O_WRONLY | O_CREAT | O_EXCL — fails atomically if file exists
-    const fh = await open(path, 'wx');
-    await fh.writeFile(String(process.pid), 'utf8');
-    await fh.close();
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    throw err;
-  }
-}
-
-export async function readPid(path: string): Promise<number | null> {
-  try {
-    const text = await readFile(path, 'utf8');
-    const pid = Number(text.trim());
-    return Number.isFinite(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    // No throw → process exists (we may not have permission, but it's live)
-    return true;
-  } catch (err) {
-    // ESRCH → no such process → stale
-    if ((err as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    // EPERM → process exists but we can't signal it → live
-    return true;
-  }
-}
-
-// The acquire ladder, walked the same way for both locks: O_EXCL, then the
-// holder's liveness, then one stale takeover. `lock` only names the refusal —
-// the rules do not differ, and a second ladder would be a second set of races.
 async function acquireAt(path: string, lock: LockKind): Promise<LockHandle> {
-  // First attempt — fast path
-  if (await tryAcquireExcl(path)) {
-    return makeHandle(path);
-  }
-
-  // File exists — inspect the holder
-  const pid = await readPid(path);
-
-  if (pid !== null && isAlive(pid)) {
-    throw new LockHeldError(path, pid, lock);
-  }
-
-  // Stale lock: unlink and retry once
-  try {
-    await unlink(path);
-  } catch (err) {
-    // Another process may have raced us to the unlink — that's fine
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-
-  // Retry wx after clearing the stale file
-  if (await tryAcquireExcl(path)) {
-    return makeHandle(path);
-  }
-
-  // Lost the race after stale takeover: read the new holder
-  const newPid = await readPid(path);
-  throw new LockHeldError(path, newPid ?? 0, lock);
+  const taken = await takePidFile(path);
+  if ('holder' in taken) throw new LockHeldError(path, taken.holder, lock);
+  return taken;
 }
 
 export function createLockSeam(): LockSeam {
   return {
+    workerSlots,
+
     async acquire(repoRoot: string, source: string): Promise<LockHandle> {
       return await acquireAt(lockPath(repoRoot, source), 'run');
     },
@@ -183,19 +115,6 @@ export function createLockSeam(): LockSeam {
       } catch (err) {
         // Idempotent, like the lock's own release: nothing to consume means
         // the drain is already consumed.
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
-    },
-  };
-}
-
-function makeHandle(path: string): LockHandle {
-  return {
-    async release(): Promise<void> {
-      try {
-        await unlink(path);
-      } catch (err) {
-        // Idempotent: ENOENT means already released, which is fine
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
     },

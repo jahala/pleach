@@ -19,6 +19,7 @@ export type Verb = (typeof VERB_NAMES)[number];
 export interface Flags {
   repoRoot: string;
   maxConcurrency?: number;
+  maxWorkers?: number;
   timeoutMs?: number;
   idleMs: number;
   providerBackoffMs?: number;
@@ -82,6 +83,14 @@ function positive(value: string, name: string): number {
   return n;
 }
 
+function wholePositive(value: string, name: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new UsageError(`${name} must be a whole number, 1 or more`);
+  }
+  return n;
+}
+
 // A wait in milliseconds where 0 means something: it turns the settle window off.
 function zeroOrMore(value: string, name: string): number {
   const n = Number(value);
@@ -134,7 +143,13 @@ export const FLAGS: Readonly<Record<string, FlagSpec>> = {
   '--max-concurrency': {
     verbs: ['run'],
     take: (flags, value, name) => {
-      flags.maxConcurrency = positive(value, name);
+      flags.maxConcurrency = wholePositive(value, name);
+    },
+  },
+  '--max-workers': {
+    verbs: ['run'],
+    take: (flags, value, name) => {
+      flags.maxWorkers = wholePositive(value, name);
     },
   },
   '--timeout-ms': {

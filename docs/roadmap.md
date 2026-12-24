@@ -7,14 +7,6 @@ capability, and most of it waits for a decision or for another tool. What is alr
 
 The state of the code itself is in the latest review, [`reviews/`](reviews/).
 
-## Next, in this order
-
-| Issue | What it gives | Why here |
-|---|---|---|
-| #178 | One cap on workers for every run in a repository. | Matters once several plans run at the same time, which is already common here. |
-
-**#178** touches `seams/lock.ts` and the scheduler in `loop/run-plan.ts`.
-
 ## Contract v1.2, one round with tend2
 
 A change to the plan format is agreed with tend2 first, so these go together: #90 (effort in the cast)
@@ -32,3 +24,5 @@ and the four amendments in [`contract/v1.2-proposal.md`](contract/v1.2-proposal.
 
 #166, #167, #168, #169, #170, #171 and #172. Each is one idea taken from other tools. None answers a problem
 seen in a pleach run yet, and #167, #170 and #171 change the auditor, so they wait for #173.
+Half of #168 exists: a node whose checks changed is built again. What it would add is the same for a
+changed prompt, which today is skipped as already verified.

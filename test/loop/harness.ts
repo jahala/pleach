@@ -24,6 +24,7 @@ import type {
   RunnerSeam,
   Worker,
   WorkerResult,
+  WorkerSlots,
 } from '../../src/loop/deps.ts';
 
 // ── in-memory seam harness ───────────────────────────────────────────────────
@@ -213,7 +214,41 @@ function ownName(node: string, receiptSha256: string): string {
 
 // ── harness construction ─────────────────────────────────────────────────────
 
+// The worker slots of one repository, shared by the harnesses given the same
+// pool (D79). Who goes first among waiting runs is the seam's own business, and
+// proven on it.
+export class SlotPool {
+  taken = 0;
+  peak = 0;
+  opened = 0;
+  closed = 0;
+
+  open(cap: number): WorkerSlots {
+    this.opened += 1;
+    const held = new Set<symbol>();
+    const giveBack = (slot: symbol) => {
+      if (held.delete(slot)) this.taken -= 1;
+    };
+    return {
+      take: async () => {
+        if (this.taken >= cap) return null;
+        const slot = Symbol('slot');
+        held.add(slot);
+        this.taken += 1;
+        this.peak = Math.max(this.peak, this.taken);
+        return { release: async () => giveBack(slot) };
+      },
+      close: async () => {
+        this.closed += 1;
+        for (const slot of held) giveBack(slot);
+      },
+    };
+  }
+}
+
 export interface HarnessOpts {
+  // The slots this world's runs draw from when they name a cap (D79).
+  slots?: SlotPool;
   // The provider name run-node uses for audit workers in the tests. A spawn
   // whose provider matches this is the auditor; everything else is a builder.
   // (Build retries reuse the build provider, so they stay 'build' even when
@@ -825,6 +860,7 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
       },
     };
   }
+  const slotPool = opts.slots ?? new SlotPool();
   const lockImpl = {
     async acquire(repoRoot: string, source: string): Promise<LockHandle> {
       return take('run', repoRoot, source);
@@ -832,6 +868,9 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
 
     async acquireLand(repoRoot: string, source: string): Promise<LockHandle> {
       return take('land', repoRoot, source);
+    },
+    workerSlots(_repoRoot: string, cap: number): WorkerSlots {
+      return slotPool.open(cap);
     },
     async stopRequested(_repoRoot: string, _source: string): Promise<boolean> {
       log.push('lock.stopRequested', undefined, String(stopMarker.requested));

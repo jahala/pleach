@@ -9,15 +9,19 @@
 <script type="text/markdown" id="loop">
 # Lock and Journal: Run Safety Primitives
 
-**Goal.** An O_EXCL PID lockfile per (repoRoot, source), with stale-lock takeover (B4), stops two pleach processes running the same plan at once. An append-only JSONL run journal records every plan event (run-start, node-start, verdict, gate-fail, closed, run-end) for post-mortem analysis.
+**Goal.** An exclusive PID lockfile per (repoRoot, source), with stale-lock takeover (B4), stops two pleach processes running the same plan at once. An append-only JSONL run journal records every plan event (run-start, node-start, verdict, gate-fail, closed, run-end) for post-mortem analysis.
 
 Two conductors on one repo would race the branches and the ledger. A run nobody can replay cannot be debugged.
 
 ## One conductor owns the repo until it releases
 
-`acquire(repoRoot, source)` is the only entry point of `src/seams/lock.ts`, and it either succeeds or throws. Inside, `src/seams/lock.ts:tryAcquireExcl` opens `.git/pleach-<sha1(source)[:12]>.lock` with the `'wx'` flag (`O_WRONLY | O_CREAT | O_EXCL`), which is atomic at the filesystem level. There is no window between check and create. If the file exists, `EEXIST` returns immediately and the caller reads the holder's PID from its content.
+`acquire(repoRoot, source)` in `src/seams/lock.ts` either returns a handle or throws `LockHeldError`. The file is `.git/pleach-<sha1(source)[:12]>.lock`, and how it is taken lives in `src/seams/pid-file.ts:takePidFile`. The process writes its PID to a file of its own and links that to the lock's path. A link fails when the path exists, so the lock appears with its holder's PID already in it, or not at all.
 
-`src/seams/lock.ts:isAlive` then calls `process.kill(pid, 0)`, which sends no signal but has the kernel answer whether the process exists. A successful call, or `EPERM` (the process lives but cannot be signalled), means a live holder, so `LockHeldError` is thrown. `src/core/classify.ts:classify` maps that to `'terminal'`, ending the run cleanly. `ESRCH`, no such process, means the lock is stale: unlink it and retry `'wx'` once. If another process wins the retry race, `LockHeldError` is thrown with the new holder's PID. `release()` calls `unlink` and swallows `ENOENT`, so it is idempotent regardless of crash order. The [conductor loop](conductor-loop.tend2.html) acquires the lock at startup and holds it for the run's duration.
+When the path exists, `src/seams/pid-file.ts:isAlive` calls `process.kill(pid, 0)`, which sends no signal but has the kernel answer whether the process exists. A successful call, or `EPERM` (the process lives but cannot be signalled), means a live holder, so `LockHeldError` is thrown. `src/core/classify.ts:classify` maps that to `'terminal'`, ending the run cleanly. `ESRCH`, no such process, means the lock is stale. The finder takes `<path>.takeover` the same way, looks again, and renames its own file over the dead one, so of several finders one wins (D80). `release()` unlinks the file and swallows `ENOENT`, so it is idempotent regardless of crash order. The [conductor loop](conductor-loop.tend2.html) acquires the lock at startup and holds it for the run's duration.
+
+## Several runs share one cap
+
+`src/seams/worker-slots.ts` keeps `pleach-slot-<n>.lock` files, n below the cap, in the git dir that all worktrees of a repository share. They are taken and taken over like the lock. The conductor loop takes one before it starts a node and gives it back once the node's tree is gone. A run that holds none leaves a wait file, and a run that holds some takes no more while another run's wait file is there (D79).
 
 ## The JSONL file is the run's memory
 
@@ -25,9 +29,9 @@ Two conductors on one repo would race the branches and the ledger. A run nobody 
 
 The [conductor loop](conductor-loop.tend2.html) writes `run-start`, `node-start`, `verdict`, `gate-fail`, `blocked`, `closed` or `not-closed`, and `run-end` as events through this seam. A developer reconstructing a misbehaving run opens the JSONL and reads the full sequence (`run-start` → node verdicts → `closed`/`not-closed` decisions → `run-end` with the bucket summary) without paying for real agents or re-executing anything. The scheduler's retry choices, the stale-lock takeover and the dual-close decision are all in the file. See [the project bet](pleach.tend2.html) for the project bet behind this.
 
-## Lock and journal, two seam files
+## The seam files
 
-src/seams/lock.ts; src/seams/journal.ts
+src/seams/lock.ts; src/seams/pid-file.ts; src/seams/worker-slots.ts; src/seams/journal.ts
 
 ## Run-safety primitives under the whole run
 
@@ -43,10 +47,15 @@ One conductor per (repo, source) is guaranteed, and every run leaves a replayabl
 - [x] (code) B4: stale lock with dead pid (999999) → taken over; new lockfile contains current pid. (inferred from test/integration/lock.test.ts — real filesystem) · test/integration/lock.test.ts @4f3108d
 - [x] (code) B4: lockfile content is the acquiring process pid (decimal string). (inferred from test/integration/lock.test.ts — real filesystem) · test/integration/lock.test.ts @bc80098
 - [x] (code) Journal: run-start and run-end events present in JSONL after runPlan completes. (inferred from test/loop/run-plan.test.ts:lock + journal) · test/loop/run-plan.test.ts @b9e077c
+- [x] (code) D80: of several processes that find one dead holder, exactly one takes its place, and nobody reads a lock without a pid. · test/integration/pid-file.test.ts @2bde66acfd271a · by cli
+- [x] (code) D79: runs of one repository, linked worktrees included, never hold more slots than the cap; a dead run's slots are taken over, and a run with none goes first. · test/integration/worker-slots.test.ts @f984df346dfd0c · by cli
+- [x] (code) D79: the scheduler starts a node only with a slot, gives each back, and a stop or an abort ends its wait. · test/loop/worker-slots.test.ts @d5b8741936ee18 · by cli
+- [x] (code) D79: two real runs started together stay under one cap, set in the config or by the flag. · test/e2e/worker-slots.test.ts @c5215a06dfec68 · by cli
 
 ## For #developer
 
 ## Tried
 - 2026-08-18 migrated from v1 (docs/tend/features/lock-journal.tend.html) by `loop migrate`
+- 2026-12-24 worker slots (#178, D79) and the takeover race (D80). The lock's file handling moved to `src/seams/pid-file.ts`, which the slots share. With the old takeover put back, five of six racing processes took one dead lock. Rejected: the cap in the plan, since it belongs to the machine and not to the work; a first-come queue, since one wait file per run already stops a long plan from shutting a short one out.
 </script>
 <script src="./loop.js"></script>

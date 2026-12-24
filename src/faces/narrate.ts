@@ -98,6 +98,8 @@ export function narrateEvent(e: Record<string, unknown>): string | null {
       return 'run aborted by signal — no new launches; in-flight nodes settling';
     case 'run-stopped':
       return 'run stopped on request — no new launches; in-flight nodes finishing normally';
+    case 'worker-slots-full':
+      return `waiting: other runs of this repository hold all ${n(e.maxWorkers)} worker slots`;
     case 'gate-flaky':
       return `${s(e.node)}: ${s(e.gate)} gate red once, green on retry — transient, proceeding`;
     case 'spawn-retry':

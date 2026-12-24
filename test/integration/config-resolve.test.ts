@@ -128,3 +128,32 @@ test('resolveSeams: a class-based runner keeps its reap behind a cast', async ()
     await repo.cleanup();
   }
 });
+
+// issue #178: the cap is read from the config, and one that means nothing is refused.
+test('resolveSeams: maxWorkers comes from the config', async () => {
+  const repo = await createRepo();
+  try {
+    // Every file before the first import: Bun remembers a folder it has read.
+    const path = (name: string) => `${repo.path}/.git/${name}.config.ts`;
+    const values = { three: '3', zero: '0', half: '1.5', text: "'4'" };
+    for (const [name, maxWorkers] of Object.entries(values)) {
+      await Bun.write(
+        path(name),
+        `export default {
+          runner: { spawnWorker: async () => { throw new TypeError('never spawned'); } },
+          ledger: { readClosed: async () => new Map(), emitVerdict: async () => ({ closed: true }) },
+          maxWorkers: ${maxWorkers},
+        };`,
+      );
+    }
+    const resolved = (name: string) =>
+      resolveSeams({ config: path(name), repoRoot: repo.path, umbelBin: 'umbel' });
+
+    expect((await resolved('three')).maxWorkers).toBe(3);
+    for (const name of ['zero', 'half', 'text']) {
+      await expect(resolved(name)).rejects.toThrow('maxWorkers must be a whole number');
+    }
+  } finally {
+    await repo.cleanup();
+  }
+});

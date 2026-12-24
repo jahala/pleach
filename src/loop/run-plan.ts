@@ -31,6 +31,9 @@ import { type Settled, settleNode } from './settle-node.ts';
 export interface RunPlanOpts extends PlanReload {
   repoRoot: string;
   maxConcurrency?: number;
+  // The nodes in flight across every run of this repository that names a cap
+  // (D79). Absent, this run counts only its own.
+  maxWorkers?: number;
   // The conductor's fallback when neither the flag nor the plan caps
   // concurrency. The CONTRACT says cores−2 (plan-schema.md) — the face computes
   // that (the loop stays environment-free) and passes it here.
@@ -76,6 +79,8 @@ export interface RunPlanOpts extends PlanReload {
 
 export const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes (binding prose).
 const FALLBACK_CONCURRENCY = 1; // conservative when no cap is supplied.
+// How often a run that found no worker slot looks again (D79).
+const SLOT_POLL_MS = 1000;
 
 export async function runPlan(
   plan: Plan,
@@ -192,8 +197,15 @@ async function runUnderLock(
     if (settled.as !== 'partial' && settled.quarantined) quarantined.add(node.id);
   }
 
+  const slots =
+    opts.maxWorkers === undefined
+      ? undefined
+      : deps.lock.workerSlots(opts.repoRoot, opts.maxWorkers);
+
   async function schedule(): Promise<void> {
+    let saidFull = false;
     for (;;) {
+      let full = false;
       // An operator can recast an auditor or correct a prompt on a node that has
       // not started, without an abort (issue #70).
       await plans.refresh(started);
@@ -202,19 +214,37 @@ async function runUnderLock(
       while (inflight.size < concurrency(plans.plan, opts) && !signal.aborted) {
         const next = plans.plan.nodes.find(isReady);
         if (next === undefined) break;
+        // Undefined without a cap, null when the cap leaves none.
+        const slot = await slots?.take();
         // The drain (D16) is decided here, in the same tick as the close that
         // made this node ready: that tick is exactly where an operator's
         // `pleach stop` once lost the race and spawned a worker only to kill it
         // (#67). It gates the launch and nothing else.
-        if (await deps.lock.stopRequested(opts.repoRoot, plan.source)) break;
+        if ((await deps.lock.stopRequested(opts.repoRoot, plan.source)) || signal.aborted) {
+          await slot?.release();
+          break;
+        }
+        if (slot === null) {
+          full = true;
+          break;
+        }
         started.add(next.id);
+        saidFull = false;
         inflight.set(
           next.id,
-          runOne(next).finally(() => inflight.delete(next.id)),
+          runOne(next).finally(async () => {
+            inflight.delete(next.id);
+            await slot?.release();
+          }),
         );
       }
-      if (inflight.size === 0) return;
-      await Promise.race(inflight.values());
+      if (inflight.size === 0 && !full) return;
+      // Other runs hold every slot and this one stands still: say so, once.
+      if (inflight.size === 0 && !saidFull) {
+        saidFull = true;
+        await deps.journal.append({ event: 'worker-slots-full', maxWorkers: opts.maxWorkers });
+      }
+      await Promise.race([...inflight.values(), ...(full ? [deps.sleep(SLOT_POLL_MS)] : [])]);
     }
   }
 
@@ -226,6 +256,8 @@ async function runUnderLock(
     halt.abort();
     await Promise.allSettled(inflight.values());
     throw err;
+  } finally {
+    await slots?.close();
   }
   if (opts.signal?.aborted === true) {
     await deps.journal.append({ event: 'run-aborted' });
