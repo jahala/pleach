@@ -54,7 +54,7 @@ async function branchExists(branch: string): Promise<boolean> {
 // ledger: D24 — a hook that stages a file the gates never saw.
 test('a pre-commit hook that stages an extra file: commitBranch refuses, the branch never moves', async () => {
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate(NODE, ['HEAD']);
+  const iso = await seam.isolate(NODE, { base: ['HEAD'] });
   try {
     await writeFile(join(iso.cwd, 'built.txt'), 'judged\n');
     await seam.stage(iso.cwd, ['built.txt']);
@@ -74,7 +74,7 @@ test('a pre-commit hook that stages an extra file: commitBranch refuses, the bra
 // ledger: D24 — a hook that rewrites a staged file (a formatter, say).
 test('a pre-commit hook that rewrites a judged file: refused, naming the file', async () => {
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate(NODE, ['HEAD']);
+  const iso = await seam.isolate(NODE, { base: ['HEAD'] });
   try {
     await writeFile(join(iso.cwd, 'built.txt'), 'judged\n');
     await seam.stage(iso.cwd, ['built.txt']);
@@ -93,7 +93,7 @@ test('a pre-commit hook that rewrites a judged file: refused, naming the file', 
 // ledger: D24 — D21 stands: a hook that only checks still runs and passes.
 test('a pre-commit hook that checks and changes nothing: the commit publishes as before', async () => {
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate(NODE, ['HEAD']);
+  const iso = await seam.isolate(NODE, { base: ['HEAD'] });
   try {
     const trace = join(resolveGitDir(repo), 'hook-ran');
     await writeFile(join(iso.cwd, 'built.txt'), 'judged\n');
@@ -113,7 +113,7 @@ test('a pre-commit hook that checks and changes nothing: the commit publishes as
 // ledger: D24 — the red-phase seal (D13) runs the same hooks and holds the same line.
 test('a pre-commit hook that stages a file into the red-phase seal: refused, HEAD stays put', async () => {
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate(NODE, ['HEAD']);
+  const iso = await seam.isolate(NODE, { base: ['HEAD'] });
   try {
     const before = await gitIn(iso.cwd, 'rev-parse', 'HEAD');
     await writeFile(join(iso.cwd, 'red.test.txt'), 'the failing test\n');

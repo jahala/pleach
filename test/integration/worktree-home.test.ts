@@ -86,7 +86,9 @@ test('a node whose smoke refuses a .git/ path closes verified — the worktree i
 test('a node worktree lives under $PLEACH_WORKTREE_HOME/<repo-dir>/, not the git dir', async () => {
   expect(HOME).toBeDefined();
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], ['HEAD']);
+  const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], {
+    base: ['HEAD'],
+  });
   try {
     expect(iso.cwd.startsWith(`${HOME}/`)).toBe(true);
     expect(iso.cwd.includes('/.git/')).toBe(false);

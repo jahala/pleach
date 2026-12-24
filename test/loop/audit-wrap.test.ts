@@ -16,7 +16,7 @@ describe('audit-wrap — an ordinary check passes the egress (issue #149)', () =
       accept: { audit: { command: 'pleach audit-wrap -- bash -lc "echo ok"', provider: 'codex' } },
     });
 
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: 1000 });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: 1000 });
 
     expect(r.verdict.status).toBe('done');
     expect(r.verdict.output).toMatchObject({

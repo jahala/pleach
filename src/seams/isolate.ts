@@ -1,7 +1,7 @@
 import type { Dirent } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { isNeverDelivery } from '../core/delivery.ts';
 import {
   CommitAlteredError,
@@ -13,7 +13,7 @@ import {
 } from '../core/errors.ts';
 import type { BranchUpstream, LocalOnlyFacts, LocalOnlyNodeBranch } from '../core/local-only.ts';
 import type { Node } from '../core/plan.ts';
-import type { ExecFn, IsolateSeam, Isolation } from '../loop/deps.ts';
+import type { ExecFn, IsolateSeam, IsolateStart, Isolation } from '../loop/deps.ts';
 import { worktreeHomeFor } from './worktree-home.ts';
 
 // Where the friction ledger writes inside a worktree, as path segments
@@ -29,7 +29,7 @@ async function git(
   exec: ExecFn,
   cwd: string,
   ...args: string[]
-): Promise<{ output: string; exitCode: number }> {
+): Promise<{ output: string; stdout: string; exitCode: number }> {
   return exec(['git', '-C', cwd, ...args], { cwd });
 }
 
@@ -50,7 +50,7 @@ async function gitInput(
   cwd: string,
   input: string,
   ...args: string[]
-): Promise<{ output: string; exitCode: number }> {
+): Promise<{ output: string; stdout: string; exitCode: number }> {
   return exec(['git', '-C', cwd, ...args], { cwd, input });
 }
 
@@ -63,6 +63,35 @@ async function gitMust(exec: ExecFn, cwd: string, ...args: string[]): Promise<st
     );
   }
   return r.output.trim();
+}
+
+// Is anything at `path`, a dangling symlink included?
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The records of a `-z` listing. git quotes a path holding a space, a quote or
+// a non-ASCII letter in its line output, and a quoted name matches no file
+// (D60), so every path this seam reads comes back NUL-separated. stdout alone:
+// a warning on stderr is not a path.
+function nulSeparated(stdout: string): string[] {
+  return stdout.split('\0').filter((field) => field !== '');
+}
+
+async function gitPaths(exec: ExecFn, cwd: string, ...args: string[]): Promise<string[]> {
+  const r = await git(exec, cwd, ...args);
+  if (r.exitCode !== 0) {
+    throw new IsolateCatastrophicError(
+      `git ${args.join(' ')}`,
+      `exited ${r.exitCode} in ${cwd}:\n${r.output}`,
+    );
+  }
+  return nulSeparated(r.stdout);
 }
 
 // ── createIsolateSeam ────────────────────────────────────────────────────────
@@ -91,9 +120,10 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
 
   // ── isolate ─────────────────────────────────────────────────────────────
 
-  async function isolate(_node: Node, baseRefs: readonly string[]): Promise<Isolation> {
-    if (baseRefs.length === 0) {
-      throw new IsolateCatastrophicError('', 'baseRefs must not be empty');
+  async function isolate(_node: Node, start: IsolateStart): Promise<Isolation> {
+    const [checkout, ...merged] = start.base;
+    if (checkout === undefined) {
+      throw new IsolateCatastrophicError('', 'base must not be empty');
     }
 
     // Worktrees live under the per-repo worktree home, outside `.git/` (issue
@@ -106,14 +136,12 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     // created the dir, so we need a sub-path that doesn't exist yet.
     const worktreePath = join(tmpBase, 'wt');
 
-    // Detach at baseRefs[0]
-    const addResult = await worktreeGit(repoRoot, 'add', '--detach', worktreePath, baseRefs[0]);
+    const addResult = await worktreeGit(repoRoot, 'add', '--detach', worktreePath, checkout);
 
     if (addResult.exitCode !== 0) {
-      throw new IsolateCatastrophicError(
-        baseRefs[0],
-        `git worktree add failed: ${addResult.output}`,
-      );
+      // No worktree was registered, so the folder made for it goes too (D62).
+      await rm(tmpBase, { recursive: true, force: true });
+      throw new IsolateCatastrophicError(checkout, `git worktree add failed: ${addResult.output}`);
     }
 
     // dispose helper (idempotent)
@@ -137,8 +165,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
 
     const conflictFiles: string[] = [];
 
-    // Sequential merges for refs[1..]
-    for (const ref of baseRefs.slice(1)) {
+    const mergeRef = async (ref: string): Promise<void> => {
       // Verify ref resolves (ledger B1)
       const verifyResult = await git(
         exec,
@@ -161,7 +188,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
 
       if (mergeResult.exitCode === 0) {
         // Clean merge — no action needed
-        continue;
+        return;
       }
 
       if (mergeResult.exitCode === 1) {
@@ -179,13 +206,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
         }
 
         // Collect conflicted paths
-        const diffResult = await git(exec, worktreePath, 'diff', '--name-only', '--diff-filter=U');
-        const newConflicts = diffResult.output
-          .trim()
-          .split('\n')
-          .map((l) => l.trim())
-          .filter(Boolean);
-
+        const newConflicts = await unmergedPaths(worktreePath);
         for (const f of newConflicts) {
           if (!conflictFiles.includes(f)) conflictFiles.push(f);
         }
@@ -210,7 +231,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
           '-m',
           `merge ${ref} (conflicts kept as markers)`,
         );
-        continue;
+        return;
       }
 
       // exit >1: catastrophic
@@ -221,13 +242,25 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
         ref,
         `git merge exited ${mergeResult.exitCode}: ${mergeResult.output.trim()}`,
       );
-    }
+    };
+
+    for (const ref of merged) await mergeRef(ref);
+    // The verified state this node was given, before any builder's work is on
+    // it: what every "did the builder change this" question compares with (D61).
+    const base = await gitMust(exec, worktreePath, 'rev-parse', 'HEAD');
+    if (start.work !== undefined) await mergeRef(start.work);
 
     return {
       cwd: worktreePath,
+      base,
       conflictFiles,
       dispose,
     };
+  }
+
+  // The paths a merge left unmerged.
+  function unmergedPaths(cwd: string): Promise<string[]> {
+    return gitPaths(exec, cwd, 'diff', '-z', '--name-only', '--diff-filter=U');
   }
 
   // ── scanMarkers ──────────────────────────────────────────────────────────
@@ -237,20 +270,14 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     // Exit 1 = no matches (clean) — that's success.
     // Exit 0 = matches found.
     // Exit >1 = error.
-    const r = await git(exec, cwd, 'grep', '-l', '--untracked', '-E', '^(<{7}|={7}|>{7})');
+    const r = await git(exec, cwd, 'grep', '-lz', '--untracked', '-E', '^(<{7}|={7}|>{7})');
 
     if (r.exitCode === 1) {
       // No matches — clean
       return [];
     }
 
-    if (r.exitCode === 0) {
-      return r.output
-        .trim()
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-    }
+    if (r.exitCode === 0) return nulSeparated(r.stdout);
 
     // exit >1: git itself failed. A gate that cannot run must fail CLOSED —
     // reporting "clean" here would let conflict markers reach a verified
@@ -264,10 +291,9 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     if (paths.length === 0) return [];
     // The index is consulted deliberately (NOT --no-index): a TRACKED file
     // that matches an ignore rule stages fine, so a change to it IS delivery
-    // and must never be set aside. core.quotePath=false keeps non-ASCII paths
-    // readable back as the bytes we passed in, and the answer is the caller's
-    // own paths — only what they named can be set aside.
-    const r = await git(exec, cwd, '-c', 'core.quotePath=false', 'check-ignore', '--', ...paths);
+    // and must never be set aside. The answer is the caller's own paths — only
+    // what they named can be set aside.
+    const r = await gitInput(exec, cwd, paths.join('\0'), 'check-ignore', '-z', '--stdin');
     // Exit 1 = no path is ignored: check-ignore's documented "no match", not a
     // failure. Anything else is git itself failing and must not pass silently
     // — reporting "nothing ignored" would hand the ignored path to `git add`.
@@ -278,7 +304,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
         `exited ${r.exitCode} in ${cwd}:\n${r.output}`,
       );
     }
-    const reported = new Set(r.output.split('\n').filter((l) => l !== ''));
+    const reported = new Set(nulSeparated(r.stdout));
     return paths.filter((p) => reported.has(p));
   }
 
@@ -332,40 +358,48 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     // matches neither the worktree NOR the index has nothing to stage and
     // must not fail the whole collection (a tracked file deleted by the
     // worker still matches the index, so its deletion stages normally).
+    const known = await gitPaths(
+      exec,
+      cwd,
+      'ls-files',
+      '-z',
+      '--others',
+      '--exclude-standard',
+      '--cached',
+    );
+    const inTree = new Set(known);
     const keep: string[] = [];
     for (const file of files) {
-      // gitMust: a broken environment (non-repo cwd) must still fail CLOSED —
-      // ls-files itself exits 0 on unmatched pathspecs, so emptiness below
-      // only ever means "nothing to stage for this path".
-      const inTree = await gitMust(
-        exec,
-        cwd,
-        'ls-files',
-        '--others',
-        '--exclude-standard',
-        '--cached',
-        '--',
-        file,
-      );
-      if (inTree.trim() !== '') {
-        keep.push(file);
-        continue;
-      }
-      // Present-but-unlisted edge (fresh empty dirs): worktree existence probe
-      // before dropping.
-      const probe = await exec(['test', '-e', file.startsWith('/') ? file : `${cwd}/${file}`], {
-        cwd,
-      });
-      if (probe.exitCode === 0) keep.push(file);
+      // A path git does not list by that name may still be there: a directory,
+      // or an absolute path.
+      if (inTree.has(file) || (await exists(resolve(cwd, file)))) keep.push(file);
     }
     if (keep.length === 0) return;
-    await gitMust(exec, cwd, 'add', '-A', '--', ...keep);
+    // Named on stdin and read literally: `[id].tsx` is a file, not a pattern,
+    // and no number of files outgrows an argument list.
+    const add = await gitInput(
+      exec,
+      cwd,
+      keep.join('\0'),
+      '--literal-pathspecs',
+      'add',
+      '-A',
+      '--pathspec-from-file=-',
+      '--pathspec-file-nul',
+    );
+    if (add.exitCode !== 0) {
+      throw new IsolateCatastrophicError(
+        'git add',
+        `exited ${add.exitCode} in ${cwd}:\n${add.output}`,
+      );
+    }
   }
 
   // ── changedFiles ─────────────────────────────────────────────────────────
 
   async function changedFiles(cwd: string): Promise<string[]> {
-    // --porcelain=v1: "XY path" (or "XY old -> new" for renames). Untracked
+    // --porcelain=v1 -z: "XY path", and a rename's old name as its own field
+    // after the new one. Untracked
     // ignored files are excluded by default — junk that .gitignore names can
     // never enter the staging set this way (ledger S1/C2).
     // --untracked-files=all because the default collapses a directory git has
@@ -375,24 +409,21 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     // against — a path that never appears individually is a path no per-file
     // check can see, so a worker's file lands unnamed simply for being in a
     // new directory.
-    // NOTE: git() not gitMust() — gitMust trims, which eats the leading
-    // status character's padding on the first porcelain line.
-    const r = await git(exec, cwd, 'status', '--porcelain', '--untracked-files=all');
-    if (r.exitCode !== 0) {
-      throw new IsolateCatastrophicError(
-        'git status --porcelain --untracked-files=all',
-        `exited ${r.exitCode} in ${cwd}:\n${r.output}`,
-      );
+    const fields = await gitPaths(
+      exec,
+      cwd,
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=all',
+    );
+    const files = new Set<string>();
+    for (let i = 0; i < fields.length; i += 1) {
+      const field = fields[i] as string;
+      files.add(field.slice(3));
+      if (/^(?:[RC]|.[RC])/.test(field)) i += 1; // skip the old name
     }
-    const files: string[] = [];
-    for (const line of r.output.split('\n')) {
-      if (line.length < 4) continue;
-      const path = line.slice(3);
-      const arrow = path.indexOf(' -> ');
-      const final = arrow === -1 ? path : path.slice(arrow + 4);
-      if (final.length > 0 && !files.includes(final)) files.push(final);
-    }
-    return files;
+    return [...files];
   }
 
   // ── recordTree / restoreTree (issue #131) ────────────────────────────────
@@ -444,8 +475,6 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     const diff = await gitMust(
       exec,
       cwd,
-      '-c',
-      'core.quotePath=false',
       'diff-tree',
       '-r',
       '-z',
@@ -470,8 +499,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
       await gitMust(
         exec,
         cwd,
-        '-c',
-        'core.quotePath=false',
+        '--literal-pathspecs',
         'restore',
         '--source',
         tree,
@@ -497,8 +525,6 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     const diff = await gitMust(
       exec,
       cwd,
-      '-c',
-      'core.quotePath=false',
       'diff-tree',
       '-r',
       '-z',
@@ -519,33 +545,56 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
 
   // ── stagedDiff / stagedNumstat (the hygiene gate's raw material, §E) ────
 
-  async function stagedDiff(cwd: string): Promise<string> {
-    const r = await git(exec, cwd, 'diff', '--cached');
+  // Everything the node's builders changed: the index against the verified
+  // state the tree was made from (D61). A commit of the worker's own, a red
+  // seal and an earlier attempt's tree are all inside it, where a diff against
+  // HEAD shows none of them.
+  async function changedSince(cwd: string, base: string): Promise<string[]> {
+    return gitPaths(exec, cwd, 'diff', '--cached', '-z', '--name-only', '--no-renames', base);
+  }
+
+  async function diffSince(cwd: string, base: string): Promise<string> {
+    // Plain text whatever the operator's git config says: a coloured line, an
+    // external differ or another prefix would each hide an added line from the
+    // battery that reads this.
+    const r = await git(
+      exec,
+      cwd,
+      '-c',
+      'core.quotePath=false',
+      'diff',
+      '--cached',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+      base,
+    );
     if (r.exitCode !== 0) {
       throw new IsolateCatastrophicError('git diff --cached', `exited ${r.exitCode}: ${r.output}`);
     }
-    return r.output;
+    return r.stdout;
   }
 
-  async function stagedNumstat(
+  async function numstatSince(
     cwd: string,
+    base: string,
   ): Promise<{ file: string; added: number; deleted: number }[]> {
-    const r = await git(exec, cwd, 'diff', '--cached', '--numstat');
-    if (r.exitCode !== 0) {
-      throw new IsolateCatastrophicError(
-        'git diff --cached --numstat',
-        `exited ${r.exitCode}: ${r.output}`,
-      );
-    }
+    const fields = await gitPaths(exec, cwd, 'diff', '--cached', '-z', '--numstat', base);
     const out: { file: string; added: number; deleted: number }[] = [];
-    for (const line of r.output.split('\n')) {
-      const parts = line.split('\t');
-      if (parts.length < 3) continue;
-      const added = Number(parts[0]);
-      const deleted = Number(parts[1]);
+    for (let i = 0; i < fields.length; i += 1) {
+      const [added, deleted, ...name] = (fields[i] as string).split('\t');
+      let file = name.join('\t');
+      // A rename leaves the name empty and gives the old and the new one as the
+      // next two fields.
+      if (file === '') {
+        file = fields[i + 2] as string;
+        i += 2;
+      }
       // Binary files report '-': skip — the text detectors have nothing to read.
-      if (!Number.isFinite(added) || !Number.isFinite(deleted)) continue;
-      out.push({ file: parts.slice(2).join('\t'), added, deleted });
+      if (added === '-' || deleted === '-') continue;
+      out.push({ file, added: Number(added), deleted: Number(deleted) });
     }
     return out;
   }
@@ -553,17 +602,9 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
   // ── stagedPaths (what the receipt counts, D19) ──────────────────────────
 
   async function stagedPaths(cwd: string): Promise<string[]> {
-    // core.quotePath=false: git otherwise answers a non-ASCII path in its
-    // quoted octal form, which names no file. A git that cannot read the index
-    // must fail CLOSED — "nothing staged" would be a fact nobody observed.
-    const r = await git(exec, cwd, '-c', 'core.quotePath=false', 'diff', '--cached', '--name-only');
-    if (r.exitCode !== 0) {
-      throw new IsolateCatastrophicError(
-        'git diff --cached --name-only',
-        `exited ${r.exitCode} in ${cwd}:\n${r.output}`,
-      );
-    }
-    return r.output.split('\n').filter((l) => l !== '');
+    // A git that cannot read the index must fail CLOSED — "nothing staged"
+    // would be a fact nobody observed.
+    return gitPaths(exec, cwd, 'diff', '--cached', '-z', '--name-only');
   }
 
   // ── commit ───────────────────────────────────────────────────────────────
@@ -847,12 +888,7 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
         if (merge.exitCode !== 0) {
           // A conflict must NEVER land — collect the files, abort, record it
           // (the marker-keeping path of isolate() is for node builds only).
-          const diff = await git(exec, worktreePath, 'diff', '--name-only', '--diff-filter=U');
-          const files = diff.output
-            .trim()
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean);
+          const files = await unmergedPaths(worktreePath);
           await git(exec, worktreePath, 'merge', '--abort');
           if (files.length === 0) {
             // No unmerged files: git refused the merge without a conflict. Most
@@ -979,8 +1015,9 @@ export function createIsolateSeam(exec: ExecFn, repoRoot: string): IsolateSeam {
     readFriction,
     readBlocked,
     stage,
-    stagedDiff,
-    stagedNumstat,
+    changedSince,
+    diffSince,
+    numstatSince,
     stagedPaths,
     changedFiles,
     recordTree,

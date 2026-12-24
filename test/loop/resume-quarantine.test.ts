@@ -91,9 +91,9 @@ async function runDependent(h: Harness, shape: Shape): Promise<RunSummary> {
 function bases(h: Harness): string[][] {
   const seen: string[][] = [];
   const inner = h.deps.isolate.isolate;
-  h.deps.isolate.isolate = (node, baseRefs) => {
-    seen.push([...baseRefs]);
-    return inner(node, baseRefs);
+  h.deps.isolate.isolate = (node, start) => {
+    seen.push([...start.base, ...(start.work !== undefined ? [start.work] : [])]);
+    return inner(node, start);
   };
   return seen;
 }
@@ -163,9 +163,9 @@ describe('a re-run resumes from the quarantined tree (D17)', () => {
     const summary = await runOne(h, {});
 
     expect(summary.closed).toEqual(['x']);
-    // baseRefs[0] IS the checkout base (run-plan's baseRefsFor); a node with no
-    // needs resumes from the quarantine alone — it already descends from HEAD.
-    expect(seen).toEqual([[QSHA]]);
+    // Repo HEAD, then the quarantined tree on top: the verified state comes
+    // first, so what the builders added to it can be told apart (D61).
+    expect(seen).toEqual([['HEAD', QSHA]]);
 
     // The operator reads the journal, not the source, to learn that a close
     // stood on work an earlier attempt left behind.
@@ -178,7 +178,7 @@ describe('a re-run resumes from the quarantined tree (D17)', () => {
     expect(rehash(receipt)).toBe(true);
   });
 
-  test('the dependencies merge on top of it, in plan order', async () => {
+  test('it merges on top of the verified dependencies', async () => {
     const h = harnessFor(
       { refs: { 'node/a': ASHA, 'quarantine/b': QSHA } },
       { closed: new Map([['a', ASHA]]) },
@@ -189,9 +189,9 @@ describe('a re-run resumes from the quarantined tree (D17)', () => {
 
     expect(summary.closed).toEqual(['b']);
     expect(summary.alreadyVerified).toEqual(['a']);
-    // The quarantine first, the verified dependency merged onto it — a resumed
+    // The verified dependency first, the quarantine merged onto it — a resumed
     // node stands on the same verified work a fresh one would have.
-    expect(seen).toEqual([[QSHA, 'node/a']]);
+    expect(seen).toEqual([['node/a', QSHA]]);
     expect(receiptOf(h, 'b').facts.base).toEqual({ kind: 'quarantine', sha: QSHA });
   });
 
@@ -263,7 +263,7 @@ describe('a re-run resumes from the quarantined tree (D17)', () => {
 
     expect(second.closed).toEqual(['x']);
     // The first run built from HEAD; the second stood on what it left behind.
-    expect(seen).toEqual([['HEAD'], [quarantined as string]]);
+    expect(seen).toEqual([['HEAD'], ['HEAD', quarantined as string]]);
     expect(resumeLines(h)).toHaveLength(1);
     expect(receiptOf(h, 'x').facts.base).toEqual({
       kind: 'quarantine',
@@ -334,7 +334,7 @@ describe("a conductor's commit on top of the quarantine is kept (D17)", () => {
     expect(summary.closed).toEqual(['x']);
     // The checkout base is the TIP the conductor left, not the sha the receipt
     // recorded — the fix on top of the quarantined tree is part of the work.
-    expect(seen).toEqual([[TIP]]);
+    expect(seen).toEqual([['HEAD', TIP]]);
     // The journal names the tip actually used, and that it moved past the
     // recorded sha, so a conductor-amended resume stays distinguishable.
     expect(resumeLines(h)).toHaveLength(1);

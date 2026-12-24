@@ -95,7 +95,7 @@ describe('a gate that cannot run settles the node once, naming whose fault (D19)
         const command = commandFor(fault);
         const h = makeHarness(fault === 'environment' ? { execScript: environmentFor(gate) } : {});
 
-        const r = await runNode(nodeFor(gate, command), ['base'], h.deps, {
+        const r = await runNode(nodeFor(gate, command), { base: ['base'] }, h.deps, {
           defaultTimeoutMs: DEF,
         });
 
@@ -150,7 +150,9 @@ describe('a gate that ran and failed keeps the retry (D10, A3)', () => {
         execScript: (argv) => (argv[0] === MISSING ? RED : { output: '', exitCode: 0 }),
       });
 
-      const r = await runNode(nodeFor(gate, command), ['base'], h.deps, { defaultTimeoutMs: DEF });
+      const r = await runNode(nodeFor(gate, command), { base: ['base'] }, h.deps, {
+        defaultTimeoutMs: DEF,
+      });
 
       expect(r.verdict.status).toBe('failed');
       expect(r.verdict.attempts).toBe(MAX);
@@ -168,7 +170,7 @@ describe('a gate that ran and failed keeps the retry (D10, A3)', () => {
       execScript: (argv) => (argv[0] === MISSING ? RED : { output: '', exitCode: 0 }),
     });
 
-    await runNode(nodeFor('smoke', `${MISSING} --check`), ['base'], h.deps, {
+    await runNode(nodeFor('smoke', `${MISSING} --check`), { base: ['base'] }, h.deps, {
       defaultTimeoutMs: DEF,
     });
 

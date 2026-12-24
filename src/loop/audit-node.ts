@@ -16,14 +16,16 @@ import {
 } from '../core/receipt.ts';
 import type { Redaction } from '../core/redact.ts';
 import { DEFAULT_WORKER_PROVIDER, validatePlan } from '../core/validate.ts';
-import type { ConductorDeps, Isolation } from './deps.ts';
+import type { ConductorDeps, IsolateStart, Isolation } from './deps.ts';
 import { patchRefs } from './receipt-patch.ts';
 import { execGateWithRetry, runAuditLadder } from './run-node.ts';
 import {
   acceptanceOf,
   DEFAULT_TIMEOUT_MS,
   disposeOrJournal,
+  emitOrJournal,
   quarantineTree,
+  ROOT_BASE_REF,
   resolveBaseRef,
   seedClosure,
   writeReceiptOrJournal,
@@ -82,11 +84,6 @@ export interface AuditNodeResult {
 // their own; -1 is the value the ladder's gate records already carry.
 const SCAN_EXIT = -1;
 const EVIDENCE_TAIL = 2000;
-// A re-audit delivers nothing: the tree is the one the build handed over,
-// already committed. The ladder's gate-integrity rule flags what THIS caller
-// staged, and this caller stages nothing — see `seedFrom` for the half of SEC4a
-// that a re-audit does answer.
-const NOTHING_STAGED: readonly string[] = [];
 
 export async function auditNode(
   plan: Plan,
@@ -119,7 +116,7 @@ async function auditUnderLock(
   opts: AuditNodeOpts,
 ): Promise<AuditNodeResult> {
   const seed = await seedFrom(node, deps, opts.repoRoot);
-  const baseRefs = await auditBaseRefs(plan, node, deps, opts.repoRoot, seed.sha);
+  const start = await auditStart(plan, node, deps, opts.repoRoot, seed.sha);
   const timeoutMs = node.policy.timeoutMs ?? opts.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   await deps.journal.append({ event: 'node-start', node: node.id });
@@ -127,7 +124,7 @@ async function auditUnderLock(
 
   let iso: Isolation;
   try {
-    iso = await deps.isolate.isolate(node, baseRefs);
+    iso = await deps.isolate.isolate(node, start);
   } catch (err) {
     if (err instanceof IsolateCatastrophicError) {
       throw new AuditRefusedError(
@@ -202,8 +199,7 @@ async function adjudicate(
   const audit = node.accept.audit as NonNullable<Node['accept']['audit']>;
   const ladder = await runAuditLadder(
     node,
-    iso.cwd,
-    NOTHING_STAGED,
+    iso,
     deps,
     timeoutMs,
     {
@@ -214,8 +210,6 @@ async function adjudicate(
   );
 
   if (ladder.kind === 'tampered') {
-    // Unreachable while this caller stages nothing — recorded rather than
-    // assumed away, because the rule belongs to the ladder and may widen.
     settle.gates.push({ gate: 'audit-tamper', exitCode: SCAN_EXIT });
     const ran = `${audit.command} (gate tampered: ${ladder.files.join(', ')})`;
     return await quarantineClose(settle, verdictOf(node, 'failed', { ran, exitCode: SCAN_EXIT }));
@@ -271,9 +265,7 @@ async function publishClose(settle: Settle, result: AuditResult): Promise<AuditN
   await journalVerdict(settle, verdict, durationMs);
 
   const receipt = mintReceipt(auditFacts(settle, verdict, durationMs));
-  let sha: string | undefined;
-  let decision: { closed: boolean } | undefined;
-  let failure: unknown;
+  let sha: string;
   try {
     // The auditor shared this cwd and may have written markers into it after
     // the gates that would have caught them. A dirty tree FAILS, no commit.
@@ -286,32 +278,30 @@ async function publishClose(settle: Settle, result: AuditResult): Promise<AuditN
       `node/${node.id}`,
       `${closeMessage(settle)}\n\nreceipt-sha256: ${receipt.sha256}`,
     ));
-    decision = await deps.ledger.emitVerdict(
-      { ...verdict, evidence: { ...verdict.evidence, diffRef: sha } },
-      plan.source,
-    );
   } catch (err) {
-    failure = err;
-  }
-  if (failure !== undefined || sha === undefined || decision === undefined) {
-    // Nothing was published, so nothing pins this receipt: the record of the
-    // attempt is the journal's, and the quarantine still holds the tree.
+    // Nothing was published, so nothing pins this receipt and none is written
+    // (a receipt whose hash no history carries proves nothing). The tree the
+    // re-audit judged is still on its quarantine branch, exactly as it was.
     await deps.journal.append({
       event: 'gate-fail',
       node: node.id,
-      gate: failure instanceof GateFailedError ? failure.gate : 'commit',
+      gate: err instanceof GateFailedError ? err.gate : 'commit',
     });
-    await deps.ledger.emitVerdict(verdictOf(node, 'failed'), plan.source);
-    // No commit, so nothing pins this receipt and none is written (a receipt
-    // whose hash no history carries proves nothing). The tree the re-audit
-    // judged is still on its quarantine branch, exactly as it was.
+    await emitOrJournal(deps, verdictOf(node, 'failed'), plan.source);
     return { node: node.id, status: 'quarantined' };
   }
 
+  const decision = await emitOrJournal(
+    deps,
+    { ...verdict, evidence: { ...verdict.evidence, diffRef: sha } },
+    plan.source,
+  );
+  // Published, so the receipt its trailer pins is written whatever the ledger
+  // said (D59).
   const patch = await patchRefs(deps.isolate, iso.cwd, sha);
   await writeReceiptOrJournal(deps, node.id, { ...receipt, refs: { diffRef: sha, ...patch } });
 
-  if (decision.closed) {
+  if (decision?.closed) {
     await deps.journal.append({
       event: 'closed',
       node: node.id,
@@ -437,31 +427,30 @@ async function seedFrom(
   return { branch, sha, ...(redSealedAt !== undefined ? { redSealedAt } : {}) };
 }
 
-// The isolate bases a run would use, with the quarantined tree in front of
-// them: baseRefs[0] is the checkout, the rest are merged (run-plan's
-// baseRefsFor). Dependencies resolve through the same B1/C5 chain, so a
-// re-audit stands on the same verified work the build stood on — and refuses,
-// as a run does, when one of them no longer resolves.
-async function auditBaseRefs(
+// Where a run would start this node's tree, with the quarantined tree on top.
+// Dependencies resolve through the same B1/C5 chain, so a re-audit stands on
+// the same verified work the build stood on — and refuses, as a run does, when
+// one of them no longer resolves.
+async function auditStart(
   plan: Plan,
   node: Node,
   deps: ConductorDeps,
   repoRoot: string,
   quarantineSha: string,
-): Promise<string[]> {
-  if (node.needs.length === 0) return [quarantineSha];
+): Promise<IsolateStart> {
+  if (node.needs.length === 0) return { base: [ROOT_BASE_REF], work: quarantineSha };
   const closed = new Map<string, string | null>(await deps.ledger.readClosed(plan.source));
   seedClosure(plan, closed);
-  const refs = [quarantineSha];
+  const base: string[] = [];
   for (const dep of node.needs) {
     const resolved = await resolveBaseRef(deps, repoRoot, dep, closed.get(dep) ?? null);
     if (resolved === null) {
       await deps.journal.append({ event: 'rebuild-required', node: dep });
       throw new RebuildRequiredError(dep);
     }
-    refs.push(resolved);
+    base.push(resolved);
   }
-  return refs;
+  return { base, work: quarantineSha };
 }
 
 // ── records ──────────────────────────────────────────────────────────────────

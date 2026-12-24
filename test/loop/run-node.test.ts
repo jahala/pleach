@@ -30,7 +30,7 @@ describe('runNode — ladder ordering (§6 runNode sequence)', () => {
         audit: { command: 'tend audit n', provider: 'codex' },
       },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
 
     const k = h.log.kinds();
@@ -61,7 +61,7 @@ describe('runNode — ladder ordering (§6 runNode sequence)', () => {
       accept: { smoke: 'run smoke', audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(h.log.count('spawn:audit')).toBe(0);
   });
@@ -77,7 +77,7 @@ describe('runNode — provider diversity (ledger M1)', () => {
     });
     let err: unknown;
     try {
-      await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+      await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     } catch (e) {
       err = e;
     }
@@ -91,7 +91,7 @@ describe('runNode — provider diversity (ledger M1)', () => {
       id: 'n',
       accept: { audit: { command: 'audit n', provider: 'codex' } },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
   });
 });
@@ -100,7 +100,7 @@ describe('runNode — worker always killed (finally)', () => {
   test('build worker is killed after its wait resolves', async () => {
     const h = makeHarness();
     const node = makeNode({ id: 'n' });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(h.log.count('kill', 'n')).toBeGreaterThanOrEqual(1);
   });
 });
@@ -114,7 +114,7 @@ describe('runNode — non-stop reasons', () => {
       id: 'n',
       policy: { maxAttempts: 3, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('blocked');
     expect(r.verdict.evidence.blockedReason).toBe('allow Bash?');
     expect(h.log.count('spawn:build', 'n')).toBe(1); // no retry
@@ -136,7 +136,7 @@ describe('runNode — non-stop reasons', () => {
     // The second attempt needs a provider that is not the dead one (D17,
     // test/loop/fallback-provider.test.ts) — the tree lifecycle this test is
     // about is unchanged by which provider gets cast.
-    const r = await runNode(node, ['base'], h.deps, {
+    const r = await runNode(node, { base: ['base'] }, h.deps, {
       defaultTimeoutMs: DEF,
       fallbackProvider: 'gemini',
     });
@@ -154,7 +154,7 @@ describe('runNode — non-stop reasons', () => {
       id: 'n',
       policy: { maxAttempts: 2, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('dead');
     expect(h.log.count('isolate', 'n')).toBe(1);
   });
@@ -181,7 +181,7 @@ describe('runNode — gates', () => {
       if (isoCount === 1) return realScan(cwd);
       return [];
     };
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     expect(h.log.count('spawn:build', 'n')).toBe(2);
   });
@@ -196,7 +196,7 @@ describe('runNode — gates', () => {
       accept: { smoke: 'smoke' },
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.evidence.gate).toEqual({ ran: 'smoke', exitCode: 2 });
     expect(r.verdict.attempts).toBe(2);
@@ -214,7 +214,7 @@ describe('runNode — gates', () => {
       setup: 'bad setup',
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.evidence.gate).toEqual({ ran: 'bad setup', exitCode: 1 });
     // setup-fail is retryable → SAME tree reused (setup idempotent by contract)
@@ -257,7 +257,7 @@ describe('runNode — gates', () => {
       },
       setup: 'install deps',
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
 
     // setup exec must precede the first RED gate exec
@@ -288,7 +288,7 @@ describe('runNode — audit', () => {
       accept: { audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     expect(buildSpawns).toBe(2); // fresh build worker on audit-fail retry
   });
@@ -312,7 +312,7 @@ describe('runNode — audit', () => {
       accept: { audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     expect(buildSpawns).toBe(1); // builder spawned ONCE (C4 — only auditor reruns)
     expect(auditSpawns).toBe(2);
@@ -327,7 +327,7 @@ describe('runNode — audit', () => {
       accept: { audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.evidence.gate?.ran).toContain('audit n');
     expect(r.verdict.evidence.gate?.ran).toContain('unparseable');
@@ -346,7 +346,7 @@ describe('runNode — audit', () => {
       accept: { audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.evidence.gate?.ran).toContain('auditor dead');
   });
@@ -363,7 +363,7 @@ describe('runNode — audit', () => {
       id: 'n',
       accept: { audit: { command: 'audit n', provider: 'codex', model: 'a-codex-model' } },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     const auditSpec = specs.find((s) => s.provider === 'codex');
     expect(auditSpec?.model).toBe('a-codex-model');
@@ -384,7 +384,7 @@ describe('runNode — retry carries evidence (ledger A3)', () => {
       accept: { smoke: 'smoke' },
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     const sends = h.log.of('send').filter((e) => e.node === 'n');
     const retrySend = sends[sends.length - 1];
     expect(retrySend?.detail).toContain('SMOKE-OUTPUT-XYZ');
@@ -403,7 +403,7 @@ describe('runNode — retry carries evidence (ledger A3)', () => {
       work: { prompt: 'base' },
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     const sends = h.log.of('send').filter((e) => e.node === 'n');
     const retrySend = sends[sends.length - 1];
     expect(retrySend?.detail).toContain('lib/x.ts');
@@ -432,7 +432,7 @@ describe('runNode — retry carries evidence (ledger A3)', () => {
       accept: { audit: { command: 'audit n', provider: 'codex' } },
       policy: { maxAttempts: 2, onDead: 'resume', reauditWhen: ['compacted'] },
     });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     const sends = h.log.of('send').filter((e) => e.node === 'n' && e.detail?.startsWith('build:'));
     const retrySend = sends[sends.length - 1];
     expect(retrySend?.detail).toContain('no session cookie set');
@@ -442,7 +442,7 @@ describe('runNode — retry carries evidence (ledger A3)', () => {
   test('first prompt includes conflict files when isolate reports them', async () => {
     const h = makeHarness({ conflicts: { n: ['merge/a.ts'] } });
     const node = makeNode({ id: 'n', work: { prompt: 'base' } });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     const firstSend = h.log.of('send').find((e) => e.node === 'n');
     expect(firstSend?.detail).toContain('merge/a.ts');
   });
@@ -452,7 +452,7 @@ describe('runNode — happy verdict shape', () => {
   test('done verdict carries filesTouched, telemetry, attempts; returns iso + stagedFiles', async () => {
     const h = makeHarness({ changedByNode: { n: ['b.ts'] } });
     const node = makeNode({ id: 'n', work: { prompt: 'p' } });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     expect(r.verdict.evidence.filesTouched).toContain('b.ts');
     expect(r.verdict.attempts).toBe(1);
@@ -474,7 +474,7 @@ describe('runNode — command gate exit code fidelity', () => {
       work: { command: 'build thing' },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.evidence.gate).toEqual({ ran: 'build thing', exitCode: 3 });
   });
@@ -498,7 +498,7 @@ describe('runNode — lazy worker spawn (command work needs no runner)', () => {
       work: { command: 'build thing' },
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('done');
     expect(h.log.count('spawn:build', 'n')).toBe(0);
   });
@@ -514,7 +514,7 @@ describe('runNode — timeout default threading', () => {
       return realExec(argv, o);
     };
     const node = makeNode({ id: 'n', setup: 'setup cmd', accept: { smoke: 'smoke cmd' } });
-    await runNode(node, ['base'], h.deps, { defaultTimeoutMs: 777 });
+    await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: 777 });
     // every exec saw the default timeout
     expect(seen.every((t) => t === 777)).toBe(true);
     expect(seen.length).toBeGreaterThan(0);
@@ -540,7 +540,7 @@ describe('a dispose throw never eats a blocked verdict (ledger #44.1, dispose no
       id: 'n',
       policy: { maxAttempts: 1, onDead: 'fail', reauditWhen: ['compacted'] },
     });
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
     expect(r.verdict.status).toBe('blocked');
     expect(r.verdict.evidence.blockedReason).toBe('allow Bash?');
     expect(r.iso).toBeDefined(); // the tree survives to settle (D11)
@@ -578,7 +578,7 @@ describe('collection sets aside what is not delivery (D14)', () => {
     });
     const node = makeNode({ id: 'n', work: { prompt: 'do' } });
 
-    const r = await runNode(node, ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(node, { base: ['base'] }, h.deps, { defaultTimeoutMs: DEF });
 
     expect(r.verdict.status).toBe('done');
     expect(r.stagedFiles).toEqual(['src/app.ts']);

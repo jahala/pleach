@@ -191,24 +191,14 @@ tokens spent), so it is retried inside the same attempt on the provider-error ba
 settle failed, the verdict's `detail` naming the cause and its next step pointing at the runner
 (issue #177).
 
-**Runner post-condition (verified from `src/loop/run-node.ts:191–194`).** When `wait()`
-returns `reason: 'stop'`, the runner is expected to have populated the working tree with
-the agent's output. It does NOT need to stage or commit anything. pleach calls
-`isolate.changedFiles(cwd)` to enumerate all tracked modifications and untracked-unignored
-files in the worktree, unions that with `result.filesTouched` from the worker manifest, and
-calls `isolate.stage(cwd, stagedFiles)` itself. The commit to `node/<id>` is entirely
-pleach's.
+**Runner post-condition.** When `wait()` returns `reason: 'stop'`, the runner is expected to have
+populated the working tree with the agent's output. It does not need to stage or commit anything.
+pleach calls `isolate.changedFiles(cwd)` to list every tracked modification and untracked, unignored
+file in the worktree, unions that with `result.filesTouched`, and stages the result itself. The commit
+to `node/<id>` is entirely pleach's.
 
-```ts
-// src/loop/run-node.ts:191-194
-const changed = await deps.isolate.changedFiles(cwd);
-const stagedFiles = dedup([...result.filesTouched, ...changed]);
-await deps.isolate.stage(cwd, stagedFiles);
-```
-
-`result.filesTouched` is the hint the adapter provides (e.g. from `umbel actions --json`);
-`changedFiles` is pleach's own fallback scan. Either path works: if your adapter cannot
-enumerate touched files precisely, return `filesTouched: []` and pleach's git status scan
+`result.filesTouched` is the hint the adapter provides (e.g. from `umbel actions --json`). An adapter
+with no list of touched files returns `filesTouched: []`, and pleach's own git scan
 covers the rest. If your agent is self-committing (e.g. aider), the adapter must normalize
 its output to this post-condition: **undo any commits the agent made and leave the changes
 staged or unstaged in the working tree** before `wait()` resolves, so pleach's staging

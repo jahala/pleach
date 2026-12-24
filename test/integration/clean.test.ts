@@ -13,21 +13,20 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ExecFn } from '../../src/loop/deps.ts';
 import { ownsWorktree, sweepOrphanWorktrees, sweepStaleLocks } from '../../src/seams/clean.ts';
-import { exec as execLocalSeam } from '../../src/seams/exec.ts';
+import { exec } from '../../src/seams/exec.ts';
 import { resolveGitDir } from '../../src/seams/gitdir.ts';
 import { createIsolateSeam } from '../../src/seams/isolate.ts';
 import { worktreeHomeFor } from '../../src/seams/worktree-home.ts';
-import { createRepo, execLocal, gitIn } from '../support/git-repo.ts';
-
-const exec: ExecFn = (argv, opts) => execLocal(argv as string[], opts.cwd);
+import { createRepo, gitIn } from '../support/git-repo.ts';
 
 test('isolate worktrees live under the per-repo home — not the git dir, not the OS temp dir', async () => {
   const { path: repo, cleanup } = await createRepo();
   try {
     const seam = createIsolateSeam(exec, repo);
-    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], ['HEAD']);
+    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], {
+      base: ['HEAD'],
+    });
     const home = await worktreeHomeFor(repo);
     expect(iso.cwd.startsWith(`${home}/`)).toBe(true);
     expect(iso.cwd.includes('/.git/')).toBe(false);
@@ -86,7 +85,9 @@ test('sweepOrphanWorktrees disposes pleach-owned worktrees and prunes vanished e
   try {
     // An orphan exactly as a killed run leaves it: registered, pleach-owned.
     const seam = createIsolateSeam(exec, repo);
-    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], ['HEAD']);
+    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], {
+      base: ['HEAD'],
+    });
     // No dispose — the run "died" here. Compare in git's canonical view
     // (macOS reports /private/var/… for /var/… paths).
     const cwdReal = await realpath(iso.cwd);
@@ -108,7 +109,9 @@ test('sweepOrphanWorktrees sweeps the new home and the old <git-dir>/pleach/work
   try {
     // An orphan in the NEW home, exactly as a killed run leaves it.
     const seam = createIsolateSeam(exec, repo);
-    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], ['HEAD']);
+    const iso = await seam.isolate({ id: 'x' } as Parameters<typeof seam.isolate>[0], {
+      base: ['HEAD'],
+    });
     const newCwd = await realpath(iso.cwd);
 
     // An orphan in the OLD home, left by a version before the relocation.
@@ -160,7 +163,7 @@ test('the exec seam honors an abort signal — resolves promptly, non-zero, neve
   const controller = new AbortController();
   const started = Date.now();
   setTimeout(() => controller.abort(), 100);
-  const r = await execLocalSeam(['sleep', '10'], { cwd: '/tmp', signal: controller.signal });
+  const r = await exec(['sleep', '10'], { cwd: '/tmp', signal: controller.signal });
   expect(Date.now() - started).toBeLessThan(5_000);
   expect(r.exitCode).not.toBe(0);
 });

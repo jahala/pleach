@@ -45,7 +45,7 @@
     ".claude/skills/pleach-plan"
   ],
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --parallel=6",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src test",
     "check": "bun run typecheck && bun run lint && bun run test"

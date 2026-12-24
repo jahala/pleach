@@ -28,7 +28,14 @@ import { type AuditResult, AuditResultSchema, type Node, type Verdict } from '..
 import { type AuditRecord, type GateRecord, sha256Hex } from '../core/receipt.ts';
 import { parseSarif } from '../core/sarif.ts';
 import { DEFAULT_WORKER_PROVIDER } from '../core/validate.ts';
-import type { ConductorDeps, ExecResult, Isolation, Worker, WorkerResult } from './deps.ts';
+import type {
+  ConductorDeps,
+  ExecResult,
+  IsolateStart,
+  Isolation,
+  Worker,
+  WorkerResult,
+} from './deps.ts';
 import { guardedExec, type RunWorkResult, runWork } from './run-work.ts';
 import { type SettleOutcome, settleWorkingTree } from './settle.ts';
 
@@ -78,7 +85,7 @@ export interface RunNodeOpts {
   // `dead`. Conductor-level, never a plan field — which provider stands in for
   // a dead one is the operator's call for this run, not a fact about the node.
   fallbackProvider?: string;
-  // The quarantined tree baseRefs[0] checks out (D17), when this node resumed
+  // The quarantined tree `start.work` names (D17), when this node resumed
   // one. Every attempt that isolates lands inside that work, so the worker is
   // told where it came from before it writes over it. Absent for a fresh build.
   resumedFrom?: ResumedFrom;
@@ -166,7 +173,7 @@ const REAUDIT_BUDGET = 2;
 
 export async function runNode(
   node: Node,
-  baseRefs: readonly string[],
+  start: IsolateStart,
   deps: ConductorDeps,
   opts: RunNodeOpts,
 ): Promise<RunNodeResult> {
@@ -349,24 +356,24 @@ export async function runNode(
       // does not need telling where it came from again.
       let isolated = false;
       if (iso === null) {
-        // Every isolation of this node checks out the same baseRefs, so a
+        // Every isolation of this node starts from the same refs, so a
         // resumed node's fresh tree carries the quarantine's seal again.
         redSealedAt = opts.resumedFrom?.redSealedAt ?? opts.rebuildRedSealedAt;
         isolated = true;
         try {
-          iso = await deps.isolate.isolate(node, baseRefs);
+          iso = await deps.isolate.isolate(node, start);
         } catch (err) {
           if (err instanceof IsolateCatastrophicError) {
             return {
               verdict: failedVerdict(node, attempts, {
-                gate: { ran: `isolate ${baseRefs.join(',')}`, exitCode: -1 },
+                gate: { ran: `isolate ${startRefs(start).join(',')}`, exitCode: -1 },
               }),
             };
           }
           throw err;
         }
       }
-      const cwd = iso.cwd;
+      const { cwd, base } = iso;
 
       // On the very first attempt, surface merge-conflict files in the prompt.
       // A rebuild (issue #116) explains the whole situation instead: the node
@@ -537,7 +544,7 @@ export async function runNode(
             onGateStart: journalGateStart,
             onGateEnd: journalGateEnd,
             sealRed: async (red, exitCode, phaseIndex) => {
-              await sealRedPhase(node, cwd, deps, red, exitCode);
+              await sealRedPhase(node, { cwd, base }, deps, red, exitCode);
               redSealedAt = phaseIndex;
             },
             wroteBlocked: async () => (await deps.isolate.readBlocked(cwd)) !== null,
@@ -815,7 +822,7 @@ export async function runNode(
       {
         await journalGateStart('hygiene');
         const hygieneStartedAt = Date.now();
-        const hygiene = await scanHygiene(deps, node, cwd, stagedFiles, result.finalMessage);
+        const hygiene = await scanHygiene(deps, node, { cwd, base }, stagedFiles, saidBy(result));
         gates.push({
           gate: hygiene === null ? 'hygiene' : `hygiene:${hygiene.kind}`,
           exitCode: hygiene === null ? 0 : -1,
@@ -895,8 +902,7 @@ export async function runNode(
       if (node.accept.audit) {
         const ladder = await runAuditLadder(
           node,
-          cwd,
-          stagedFiles,
+          { cwd, base },
           deps,
           timeoutMs,
           {
@@ -1024,8 +1030,7 @@ export type AuditLadderOutcome =
 
 export async function runAuditLadder(
   node: Node,
-  cwd: string,
-  stagedFiles: readonly string[],
+  tree: JudgedTree,
   deps: ConductorDeps,
   timeoutMs: number,
   wait: { signal?: AbortSignal; idleMs?: number },
@@ -1057,21 +1062,23 @@ export async function runAuditLadder(
 
   // SEC4a — refuse to run a gate the builder rewrote. A repo-local audit
   // script the worker touched is not the plan's gate anymore. Checked against
-  // this attempt's staged set, so a reverted file (clean vs HEAD) passes on the
-  // retry — and a caller that staged nothing (the re-audit of a tree an auditor
-  // was already admitted to) flags nothing, because nothing was delivered here.
+  // everything that changed since the verified state the tree was made from
+  // (D61), so an edit the worker committed itself, one sealed in the red phase
+  // and one an earlier attempt left are all seen, and a reverted file is clean.
   // v1.1.5 selfIntegrity: the audit command carries its own fitness-function
   // pin (scoreboard-normalized) and an out-of-tree binary — the phase-2 hub
   // collision's fix. Declared → the token rule stands down; the audit itself
   // refuses real tampering ("base is stale"). Undeclared commands keep the
   // strict rule.
-  const tampered = audit.selfIntegrity ? [] : auditGateTampering(audit.command, stagedFiles);
+  const tampered = audit.selfIntegrity
+    ? []
+    : auditGateTampering(audit.command, await deps.isolate.changedSince(tree.cwd, tree.base));
   if (tampered.length > 0) {
     await journalGateEnd(-1, `${audit.command} (gate tampered: ${tampered.join(', ')})`);
     return { kind: 'tampered', files: tampered };
   }
 
-  const outcome = await runAudit(node, cwd, deps, timeoutMs, wait);
+  const outcome = await runAudit(node, tree.cwd, deps, timeoutMs, wait);
   // Never adjudicated — the receipt records skip, not fail (§D).
   if (outcome.kind === 'parse-exhausted') {
     await journalGateEnd(-1);
@@ -1290,21 +1297,39 @@ function markerEvidence(markers: readonly string[]): string {
   return `Conflict markers remain in:\n${markers.join('\n')}\nResolve the conflict markers.`;
 }
 
-// The hygiene battery over a staged set. The diff and numstat are read only
-// when something is staged — an empty index has neither, and the empty-diff
-// rule already speaks for that case.
+// The refs a start names, in the order the tree takes them.
+function startRefs(start: IsolateStart): string[] {
+  return [...start.base, ...(start.work !== undefined ? [start.work] : [])];
+}
+
+// What a gate that asks "what did the builder change" is given: the tree, and
+// the verified commit it was made from.
+type JudgedTree = Pick<Isolation, 'cwd' | 'base'>;
+
+// Everything the worker said in this attempt: a phased node's closings, one per
+// phase, or the one final message. A deletion explained in the red phase is
+// explained at the close too.
+function saidBy(result: WorkerResult & { phaseClosings?: PhaseClosing[] }): string {
+  return [...(result.phaseClosings ?? []).map((c) => c.message ?? ''), result.finalMessage].join(
+    '\n',
+  );
+}
+
+// The hygiene battery. The empty-diff rule asks what this attempt staged; the
+// secrets and deletion rules read everything since the verified base (D61), so
+// a credential the worker committed itself is caught before it publishes.
 async function scanHygiene(
   deps: ConductorDeps,
   node: Node,
-  cwd: string,
+  tree: JudgedTree,
   stagedFiles: readonly string[],
   finalMessage: string,
 ): Promise<HygieneFailure | null> {
   return checkDiffHygiene({
     workKind: 'command' in node.work ? 'command' : 'phases' in node.work ? 'phases' : 'prompt',
     stagedFiles,
-    diff: stagedFiles.length > 0 ? await deps.isolate.stagedDiff(cwd) : '',
-    numstat: stagedFiles.length > 0 ? await deps.isolate.stagedNumstat(cwd) : [],
+    diff: await deps.isolate.diffSince(tree.cwd, tree.base),
+    numstat: await deps.isolate.numstatSince(tree.cwd, tree.base),
     finalMessage,
   });
 }
@@ -1367,11 +1392,12 @@ async function collectDelivery(
 // at the red phase with the evidence attached to its prompt.
 async function sealRedPhase(
   node: Node,
-  cwd: string,
+  tree: JudgedTree,
   deps: ConductorDeps,
   result: WorkerResult,
   exitCode: number,
 ): Promise<void> {
+  const { cwd } = tree;
   const files = await collectDelivery(deps, node, cwd, result);
   if (files.length === 0) throw new GateFailedError('red', EMPTY_RED_EVIDENCE, exitCode);
   const markers = await deps.isolate.scanMarkers(cwd);
@@ -1381,7 +1407,7 @@ async function sealRedPhase(
   // not the report, says whether this phase wrote anything to seal.
   const staged = await deps.isolate.stagedPaths(cwd);
   if (staged.length === 0) throw new GateFailedError('red', EMPTY_RED_EVIDENCE, exitCode);
-  const hygiene = await scanHygiene(deps, node, cwd, files, result.finalMessage);
+  const hygiene = await scanHygiene(deps, node, tree, files, result.finalMessage);
   if (hygiene !== null) {
     throw new GateFailedError(`hygiene:${hygiene.kind}`, hygiene.evidence, SCAN_EXIT);
   }
