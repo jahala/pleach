@@ -13,10 +13,15 @@ A change to the plan format is agreed with tend2 first, so these go together: #9
 and the four amendments in [`contract/v1.2-proposal.md`](contract/v1.2-proposal.md).
 
 **What `accept.audit` is for belongs in the same round (#173).** Today the auditor is told to run one command
-and copy its answer. In 167 recorded closes it never once refused bad work. Asked to judge instead, one reader
-found 4 of 12 faults that every gate had let through, and 32 of its 35 findings were real; D81 to D88 came
-from that. So pleach should run the audit command itself, and the second model should judge. About one finding
-in ten is wrong, so a finding is evidence for a retry and never a refusal on its own.
+and copy its answer. In 167 recorded closes it never once refused bad work. So pleach should run the audit command itself.
+
+**A review by a model is a separate thing.** Asked to judge old changes that every gate had passed, Sonnet 5.6
+found 4 of 12 known faults, and 32 of its 35 findings held up when another vendor's model scored them. The model
+that built the changes, asked in a fresh session, found 5 of 12, mostly the same faults, at eleven times the
+list price. So the question matters and the vendor does not. D81 to D94 came from these reviews. Half of the
+changes with no known fault had one too. A finding never stops a node: it becomes work once a failing test
+reproduces it, and otherwise goes to whoever lands the work, marked as unproven. Still open: one review per
+node, or one of the composed change before landing. No reader finds races or interrupted commands, so tests hold those.
 
 ## Waiting for something else
 

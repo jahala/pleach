@@ -38,7 +38,7 @@ Resuming from a quarantine is the one with rules. A quarantined tree was never g
 - [x] (code) `pleach audit` refuses a further re-audit with an unchanged audit command, saying what would allow it, and re-adjudicates once the plan's command has changed · test/loop/reaudit-changed-command.test.ts @1676a6b · by cli
 - [x] (code) A stop whose `umbel read` failed journals `handback-read-failed` and keeps a handback naming the exit code; an empty final message keeps a note saying so; a close with no worker stop keeps none and clears the node's current handback · test/loop/handback-kept.test.ts @906ba70 · by cli
 - [x] (code) A red/impl/green node keeps each phase's closing message under its own heading, a node resumed after its red seal keeps impl and green, and a prompt node's handback is unchanged · test/loop/phase-handback.test.ts @04ebd0a7a42479 · by cli
-- [x] (code) Kept work picked up again is judged in full and only by the plan it belongs to: a re-run, a re-audit and a landing publish nothing a hook refused, no other plan's tree, and nothing the smoke never saw · test/integration/kept-work-is-judged.test.ts @80a52b8d16d6d2 · by cli
+- [x] (code) Kept work picked up again is judged in full and only by the plan it belongs to: a re-run, a re-audit and a landing publish nothing a hook refused, no other plan's tree, and nothing the smoke never saw · test/integration/kept-work-is-judged.test.ts @80a52b8a96ce04 · by cli
 ## Needs #teardown-keeps-work #gate-artifacts #conductor-loop
 
 ## For #operator
