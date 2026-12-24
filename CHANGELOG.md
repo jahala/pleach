@@ -24,6 +24,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - A run's first line says how many nodes it will build, which are already verified, and which build of pleach is running. Receipts name the build too, as `1.0.0+<commit>` from a git checkout (D72).
 - Worker sessions are named after their plan and node, so `umbel ls` says whose each one is (D74).
 - `pleach clean --quarantine` removes the failed trees a later close has replaced, and says why each other one stays (D75).
+- Nodes that pass alone and fail together no longer need a hand merge. `pleach land` pins the ones that bring the red, the next `pleach run` rebuilds them on the others' work, told which check failed and what it printed, and the checks of that work must pass with the node's own (D77).
 - `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 
 ### Fixed
@@ -37,6 +38,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - A repository hook that refuses a merge no longer breaks the tree a node starts from (D66).
 - `pleach land` can be halted: Ctrl-C ends the running gate, removes the stack and lands nothing (D67).
 - A landing publishes exactly the commit its gates judged (D67).
+- A landing whose composition is red names only the nodes that cause it. It used to run every node's check on stacks without that node's work, and blame whoever was there (D77).
 - When a landing's check passes on its retry, the checks after it still run (D68).
 - The run log names the files a conflict-marker refusal is about (D69).
 - `pleach wait` no longer exits 1 after a successful resume whose finished nodes the ledger only implied (D72).

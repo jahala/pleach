@@ -1,12 +1,19 @@
 import { type GateFault, gateFault } from '../core/classify.ts';
 import type { GateCannotRunError, GateFailedError, GateKind } from '../core/errors.ts';
-import { blockedReasonOf, gateEvidence, outputTail } from '../core/evidence.ts';
+import {
+  blockedReasonOf,
+  compositionEvidence,
+  gateEvidence,
+  outputTail,
+} from '../core/evidence.ts';
 import type { PhaseClosing } from '../core/handback.ts';
 import type { Node, Verdict } from '../core/plan.ts';
+import type { StackRed } from '../core/rebuild.ts';
 import type { AuditRecord, GateRecord } from '../core/receipt.ts';
 import { unverifiedVerdict } from '../core/verdicts.ts';
+import type { TreeCommand } from './composition.ts';
 import type { ConductorDeps, Isolation, WorkerResult } from './deps.ts';
-import { haltedMidCommand } from './gates.ts';
+import { type CommandGate, haltedMidCommand } from './gates.ts';
 
 // ── what a node is run with, and what it comes back as ───────────────────────
 
@@ -29,6 +36,22 @@ export interface ResumedFrom {
   redSealedAt?: number;
 }
 
+// A rebuilt node stands on a stack of other nodes' work, and answers for it.
+export interface RebuildRun {
+  // The stack commit its isolate checks out.
+  onto: string;
+  // The check that was red on the composition, when that is what pinned it.
+  red?: StackRed;
+  // The red phase index the rebuilt tree already sealed (its own verified
+  // branch carries the seal). A phased node re-enters its work list after it,
+  // exactly as a quarantine resume does.
+  redSealedAt?: number;
+  // What the other nodes in the stack need installed, and the checks of theirs
+  // that must pass with this node's.
+  setups: TreeCommand[];
+  smokes: TreeCommand[];
+}
+
 export interface RunNodeOpts {
   defaultTimeoutMs: number;
   // Teardown signal (D12): interrupts worker waits and running gates.
@@ -49,14 +72,8 @@ export interface RunNodeOpts {
   // one. Every attempt that isolates lands inside that work, so the worker is
   // told where it came from before it writes over it. Absent for a fresh build.
   resumedFrom?: ResumedFrom;
-  // A node pinned by a land conflict (issue #116): `onto` is the stack commit
-  // its isolate checks out, surfaced in the first prompt so the worker knows it
-  // is integrating a sibling's landed change. Absent for a fresh build.
-  rebuildOnto?: string;
-  // The red phase index the rebuilt tree already sealed (its own verified
-  // branch carries the seal, issue #116). A phased node re-enters its work list
-  // after it, exactly as a quarantine resume does.
-  rebuildRedSealedAt?: number;
+  // A node its landing pinned (issue #116, D77). Absent for a fresh build.
+  rebuild?: RebuildRun;
   // Called as a build worker spawns (D19) — the cast running this node's work,
   // never the auditor. The verdict line says whether the cast ever ran, and a
   // node that throws has no result to say it with, so the fact leaves here.
@@ -235,7 +252,7 @@ export function gateRefused(attempt: Attempt, err: GateFailedError): AttemptEnd 
 // A command gate's answer: null when it passed.
 export function commandGateEnd(
   attempt: Attempt,
-  gate: 'setup' | 'smoke',
+  gate: CommandGate,
   command: string,
   exitCode: number,
   output: string,
@@ -246,7 +263,10 @@ export function commandGateEnd(
   const fault = gateFault(exitCode);
   if (fault !== null) return cannotRun(attempt, command, exitCode, fault, output);
   if (exitCode === 0) return null;
-  const evidence = gateEvidence(gate, exitCode, output);
+  const evidence =
+    gate === 'composition'
+      ? compositionEvidence(command, exitCode, output)
+      : gateEvidence(gate, exitCode, output);
   return retryOrFail(attempt, evidence, { ran: command, exitCode }, output);
 }
 

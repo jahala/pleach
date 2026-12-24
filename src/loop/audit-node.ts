@@ -10,6 +10,7 @@ import { runAuditLadder } from './audit-ladder.ts';
 import { type ClosedSet, resolveBases, seedClosure } from './closed-set.ts';
 import {
   type Close,
+  clearPin,
   commitVerified,
   disposeOrJournal,
   emitOrJournal,
@@ -146,7 +147,7 @@ async function auditUnderLock(
       redaction: opts.redaction ?? 'plotplot',
     };
     return outcome.verdict.status === 'done'
-      ? await publishClose(close, iso, outcome)
+      ? await publishClose(close, iso, outcome, opts.repoRoot)
       : await quarantineClose(close, iso, outcome);
   } finally {
     await disposeOrJournal(deps, iso, node.id);
@@ -242,6 +243,7 @@ async function publishClose(
   close: Close,
   iso: Isolation,
   outcome: RunNodeResult,
+  repoRoot: string,
 ): Promise<AuditNodeResult> {
   const { deps, node, plan } = close;
   await journalVerdict(close, outcome, close.base);
@@ -278,6 +280,11 @@ async function publishClose(
       sha,
       ...(receipt.facts.degraded.length > 0 ? { degraded: receipt.facts.degraded } : {}),
     });
+    // The tree a rebuild left for its auditor holds the stack it was pinned at,
+    // so this close answers the pin as the rebuild's own would have.
+    if (await clearPin(deps, repoRoot, node.id)) {
+      await deps.journal.append({ event: 'land-rebuild-done', node: node.id });
+    }
     return { node: node.id, status: 'closed', sha, receipt: receipt.sha256 };
   }
   // Published and gated green, but the ledger declined to verify-close it —

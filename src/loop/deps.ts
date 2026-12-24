@@ -65,6 +65,8 @@ export interface LandStack {
   // The target branch's tip as it was BEFORE these merges — the one fact an
   // operator's land gate cannot know from inside the stack (D18: `{base}`).
   baseSha: string;
+  // The stack's own commit: what the gates judge, and what publish lands.
+  sha: string;
   publish(): Promise<{ branch: string; sha: string }>;
   dispose(): Promise<void>;
 }

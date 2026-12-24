@@ -11,6 +11,8 @@ import type { Plan } from '../core/plan.ts';
 import { rebuildRef } from '../core/rebuild.ts';
 import { sinkIds, validatePlan } from '../core/validate.ts';
 import { resolveBaseRef, seedClosure } from './closed-set.ts';
+import { clearPin } from './closing.ts';
+import { setupsOf, smokesOf } from './composition.ts';
 import type { ConductorDeps } from './deps.ts';
 import { diagnose } from './land-diagnosis.ts';
 import {
@@ -21,8 +23,6 @@ import {
   runOperatorGates,
   runSmokes,
   type Sink,
-  setupsOf,
-  smokesOf,
 } from './land-gates.ts';
 
 // ── land: the last mile (ledger B3) ──────────────────────────────────────────
@@ -80,6 +80,9 @@ export async function landPlan(
       throw err;
     }
     await journalLanded(landing, named, landed);
+    // A pin answers one refusal. Left behind, it would rebuild landed work on an
+    // old stack.
+    for (const id of named) await clearPin(deps, opts.repoRoot, id);
     return { ...landed, landed: named };
   } finally {
     await lock.release();

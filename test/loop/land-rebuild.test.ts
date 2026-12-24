@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PlanSchema } from '../../src/core/plan.ts';
 import type { Receipt } from '../../src/core/receipt.ts';
+import { auditNode } from '../../src/loop/audit-node.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { type Harness, makeHarness } from './harness.ts';
 
@@ -335,5 +336,192 @@ describe('a land conflict is rebuilt on the landed stack (issue #116)', () => {
     expect(h.git.refs.get('refs/pleach/rebuild/b')).toBe(STACK);
     expect(h.git.refs.get('refs/pleach/rebuild/c')).toBe(STACK);
     expect(rebuildDoneLines(h)).toHaveLength(0);
+  });
+});
+
+// ── D77 (issue #176): rebuilt because the composition was red ────────────────
+// Every node passed its own smoke, so its own smoke cannot say the rebuild
+// worked. The checks that decide are those of the work it must live with.
+describe('a red composition is rebuilt under every smoke in the batch (D77)', () => {
+  const RED = {
+    event: 'land-culprit',
+    node: 'b',
+    command: 'smoke-a',
+    outputTail: 'Expected 2 arguments, but got 1',
+    stackSha: STACK,
+    rebuildRef: 'refs/pleach/rebuild/b',
+  };
+  const node = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    work: { prompt: `build ${id}` },
+    accept: { smoke: `smoke-${id}` },
+    ...over,
+  });
+  const planOf = (...nodes: Record<string, unknown>[]) =>
+    PlanSchema.parse({ goal: 'g', source: SOURCE, nodes });
+
+  // `inStack` is closed and in the stack; `pinned` waits at it.
+  function pinnedHarness(
+    inStack: string[],
+    pinned: string[],
+    exec: (command: string, runs: number) => { output: string; exitCode: number } = () => ({
+      output: '',
+      exitCode: 0,
+    }),
+  ) {
+    const runs: string[] = [];
+    const refs: Record<string, string> = {};
+    for (const id of [...inStack, ...pinned]) refs[`node/${id}`] = `sha-${id}`;
+    for (const id of pinned) refs[`refs/pleach/rebuild/${id}`] = STACK;
+    const h = makeHarness({
+      closed: new Map([...inStack, ...pinned].map((id) => [id, `sha-${id}`])),
+      refs,
+      changedByNode: Object.fromEntries(pinned.map((id) => [id, [`${id}.txt`]])),
+      isAncestor: (ancestor, descendant) =>
+        descendant === STACK && inStack.some((id) => ancestor === `sha-${id}`),
+      execScript: (argv) => {
+        const command = argv.join(' ');
+        runs.push(command);
+        return exec(command, runs.filter((r) => r === command).length);
+      },
+    });
+    return { h, runs };
+  }
+
+  test('the first prompt says which check was red and what it printed', async () => {
+    const { h } = pinnedHarness(['a'], ['b']);
+    h.journal.push(RED);
+
+    const summary = await runPlan(planOf(node('a'), node('b')), h.deps, OPTS);
+
+    expect(summary.closed).toEqual(['b']);
+    const first = prompts(h, 'b')[0] ?? '';
+    expect(first).toContain('build b');
+    expect(first).toContain("'smoke-a'");
+    expect(first).toContain('Expected 2 arguments, but got 1');
+    expect(first).not.toContain('conflicts with work');
+    expect(rebuildLines(h)[0]).toMatchObject({ node: 'b', onto: STACK, command: 'smoke-a' });
+  });
+
+  test('a red from an older refusal is not told to a rebuild on another stack', async () => {
+    const { h } = pinnedHarness(['a'], ['b']);
+    h.journal.push({ ...RED, stackSha: OLD });
+
+    await runPlan(planOf(node('a'), node('b')), h.deps, OPTS);
+
+    expect(prompts(h, 'b')[0]).not.toContain('Expected 2 arguments');
+    expect(rebuildLines(h)[0]).not.toHaveProperty('command');
+  });
+
+  test("the smokes of the work in the stack judge the rebuild, and a red is the worker's to fix", async () => {
+    const { h, runs } = pinnedHarness(['a'], ['b'], (command, run) =>
+      command === 'smoke-a' && run <= 2
+        ? { output: 'a is still broken', exitCode: 1 }
+        : { output: '', exitCode: 0 },
+    );
+
+    const summary = await runPlan(planOf(node('a'), node('b')), h.deps, OPTS);
+
+    expect(summary.closed).toEqual(['b']);
+    // red, red again on the gate's own retry, then green for the second worker.
+    expect(runs).toEqual(['smoke-b', 'smoke-a', 'smoke-a', 'smoke-b', 'smoke-a']);
+    expect(prompts(h, 'b')[1]).toContain('a is still broken');
+    expect(receiptOf(h, 'b').facts.gates).toContainEqual({ gate: 'composition', exitCode: 0 });
+  });
+
+  test('a rebuild that never satisfies them is not verified, and keeps its pin', async () => {
+    const { h } = pinnedHarness(['a'], ['b'], (command) =>
+      command === 'smoke-a' ? { output: 'broken', exitCode: 1 } : { output: '', exitCode: 0 },
+    );
+
+    const summary = await runPlan(
+      planOf(node('a'), node('b', { policy: { maxAttempts: 1 } })),
+      h.deps,
+      OPTS,
+    );
+
+    expect(summary.failed).toEqual(['b']);
+    expect(h.emitted.find((v) => v.node === 'b')?.evidence.gate).toEqual({
+      ran: 'smoke-a',
+      exitCode: 1,
+    });
+    expect(h.git.refs.get('refs/pleach/rebuild/b')).toBe(STACK);
+  });
+
+  test('a later group member answers for the earlier ones too', async () => {
+    const { h, runs } = pinnedHarness(['a'], ['b', 'c']);
+
+    const summary = await runPlan(planOf(node('a'), node('b'), node('c')), h.deps, OPTS);
+
+    expect(summary.closed).toEqual(['b', 'c']);
+    expect(runs).toEqual(['smoke-b', 'smoke-a', 'smoke-c', 'smoke-a', 'smoke-b']);
+  });
+
+  // A landing asks only the sinks: a node built on another may change what that
+  // one's own check was written against.
+  test('work the plan built further on is not asked again', async () => {
+    const { h, runs } = pinnedHarness(['early', 'a', 'mine'], ['b']);
+
+    await runPlan(
+      planOf(
+        node('early'),
+        node('a', { needs: ['early'] }),
+        node('mine'),
+        node('b', { needs: ['mine'] }),
+      ),
+      h.deps,
+      OPTS,
+    );
+
+    expect(runs).toEqual(['smoke-b', 'smoke-a']);
+  });
+
+  test('their setups run first, and a check two nodes share runs once', async () => {
+    const { h, runs } = pinnedHarness(['a', 'x'], ['b']);
+
+    await runPlan(
+      planOf(
+        node('a', { setup: 'install', accept: { smoke: 'suite' } }),
+        node('x', { setup: 'fetch-models', accept: { smoke: 'smoke-x' } }),
+        node('b', { setup: 'install', accept: { smoke: 'suite' } }),
+      ),
+      h.deps,
+      OPTS,
+    );
+
+    expect(runs).toEqual(['install', 'fetch-models', 'suite', 'smoke-x']);
+  });
+
+  // The rebuild stood, and only its auditor had no answer: `pleach audit`
+  // publishes that same tree, so nothing is left to rebuild.
+  test('a re-audit that closes the rebuild clears its pin', async () => {
+    const plan = planOf(
+      node('b', {
+        accept: { smoke: 'smoke-b', audit: { command: 'audit b', provider: 'codex' } },
+      }),
+    );
+    let egress = 'prose, not a verdict';
+    const h = makeHarness({
+      closed: new Map([['b', OLD]]),
+      refs: { 'refs/pleach/rebuild/b': STACK, 'node/b': OLD },
+      changedByNode: { b: ['b.txt'] },
+      auditEgress: () => egress,
+    });
+    expect((await runPlan(plan, h.deps, OPTS)).quarantined).toEqual(['b']);
+    expect(h.git.refs.get('refs/pleach/rebuild/b')).toBe(STACK);
+
+    egress = '```tend-audit-result\n{"verdicts":[{"check":"c","verdict":"pass"}]}\n```';
+    expect((await auditNode(plan, 'b', h.deps, OPTS)).status).toBe('closed');
+
+    expect(h.git.refs.has('refs/pleach/rebuild/b')).toBe(false);
+    expect(rebuildDoneLines(h)).toHaveLength(1);
+  });
+
+  test('an ordinary build answers for itself alone', async () => {
+    const { h, runs } = pinnedHarness(['a'], []);
+
+    await runPlan(planOf(node('a'), node('b')), h.deps, OPTS);
+
+    expect(runs).toEqual(['smoke-b']);
   });
 });

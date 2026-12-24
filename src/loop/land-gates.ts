@@ -1,6 +1,8 @@
 import { LandBlockedError } from '../core/errors.ts';
 import { tail } from '../core/evidence.ts';
-import type { Node, Plan } from '../core/plan.ts';
+import type { Plan } from '../core/plan.ts';
+import type { StackRed } from '../core/rebuild.ts';
+import type { TreeCommand } from './composition.ts';
 import type { ConductorDeps, ExecResult, LandStack } from './deps.ts';
 import { guardedExec, haltedMidCommand, shellGuardRefusal } from './gates.ts';
 
@@ -9,7 +11,7 @@ import { guardedExec, haltedMidCommand, shellGuardRefusal } from './gates.ts';
 // Nodes verify on their own trees. The landed COMBINATION of sinks is gated
 // here, in the throwaway stack, before the fast-forward that publishes it.
 
-const LAND_GATE_TIMEOUT_MS = 1_800_000; // per-command wall clock (30m)
+const OPERATOR_GATE_TIMEOUT_MS = 1_800_000; // per-command wall clock (30m)
 
 export interface Landing {
   plan: Plan;
@@ -22,17 +24,6 @@ export interface Landing {
 export interface Sink {
   id: string;
   ref: string;
-}
-
-interface StackCommand {
-  command: string;
-  timeoutMs: number;
-}
-
-// The red a stack was refused for.
-export interface StackRed {
-  command: string;
-  outputTail: string;
 }
 
 // ── halting ──────────────────────────────────────────────────────────────────
@@ -48,39 +39,13 @@ export function refuseHalted({ signal }: Landing): void {
 async function runInStack(
   landing: Landing,
   cwd: string,
-  { command, timeoutMs }: StackCommand,
+  { command, timeoutMs }: TreeCommand,
 ): Promise<ExecResult> {
   const { deps, signal } = landing;
   const ran = await guardedExec(deps.exec, command, { cwd, timeoutMs, signal });
   if (haltedMidCommand(ran.exitCode, signal)) refuseHalted(landing);
   return ran;
 }
-
-// ── what the sinks declare ───────────────────────────────────────────────────
-
-// The sinks' own commands of one kind, each distinct string once: the
-// combination must satisfy every constituent's acceptance, and running the same
-// suite twice proves nothing more.
-function declared(
-  plan: Plan,
-  sinks: readonly Sink[],
-  commandOf: (node: Node) => string | undefined,
-): StackCommand[] {
-  const byCommand = new Map<string, StackCommand>();
-  for (const { id } of sinks) {
-    const node = plan.nodes.find((n) => n.id === id);
-    const command = node === undefined ? undefined : commandOf(node);
-    if (node === undefined || command === undefined || byCommand.has(command)) continue;
-    byCommand.set(command, { command, timeoutMs: node.policy.timeoutMs ?? LAND_GATE_TIMEOUT_MS });
-  }
-  return [...byCommand.values()];
-}
-
-export const smokesOf = (plan: Plan, sinks: readonly Sink[]) =>
-  declared(plan, sinks, (node) => node.accept.smoke);
-
-export const setupsOf = (plan: Plan, sinks: readonly Sink[]) =>
-  declared(plan, sinks, (node) => node.setup);
 
 // ── running them ─────────────────────────────────────────────────────────────
 
@@ -90,7 +55,7 @@ export const setupsOf = (plan: Plan, sinks: readonly Sink[]) =>
 export async function provisionStack(
   landing: Landing,
   cwd: string,
-  setups: readonly StackCommand[],
+  setups: readonly TreeCommand[],
   context: 'gate' | 'bisect-probe',
 ): Promise<void> {
   for (const setup of setups) {
@@ -118,7 +83,7 @@ export async function provisionStack(
 export async function runSmokes(
   landing: Landing,
   cwd: string,
-  smokes: readonly StackCommand[],
+  smokes: readonly TreeCommand[],
   { retry }: { retry: boolean },
 ): Promise<StackRed | null> {
   const { isolate, journal } = landing.deps;
@@ -189,7 +154,7 @@ export async function runOperatorGates(
   for (const authored of commands) {
     // The journal gets the substituted command: nobody can re-run `{base}`.
     const command = authored.replaceAll(BASE_TOKEN, stack.baseSha);
-    const gate = { command, timeoutMs: LAND_GATE_TIMEOUT_MS };
+    const gate = { command, timeoutMs: OPERATOR_GATE_TIMEOUT_MS };
     const { output, exitCode } = await runInStack(landing, stack.cwd, gate);
     if (exitCode === 0) continue;
     await refuseGate(

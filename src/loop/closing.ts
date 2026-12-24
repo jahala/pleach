@@ -2,6 +2,7 @@ import { account } from '../core/account.ts';
 import { GateFailedError, IsolateCatastrophicError, QuarantineBusyError } from '../core/errors.ts';
 import { tail } from '../core/evidence.ts';
 import type { Node, Plan, Verdict } from '../core/plan.ts';
+import { rebuildRef } from '../core/rebuild.ts';
 import {
   acceptanceOf,
   computeDegraded,
@@ -22,6 +23,18 @@ import { SCAN_EXIT } from './gates.ts';
 // are the same work wherever the verdict came from, so a run's settle and
 // `pleach audit`'s re-adjudication (D17) share them. Nothing here may fail a
 // close: what goes wrong is journaled, and the verdict stands.
+
+// A node that has landed or closed owes no rebuild. Says whether one was owed.
+export async function clearPin(
+  { isolate }: Pick<ConductorDeps, 'isolate'>,
+  repoRoot: string,
+  id: string,
+): Promise<boolean> {
+  const pin = rebuildRef(id);
+  if ((await isolate.refSha(repoRoot, pin)) === null) return false;
+  await isolate.deleteRef(repoRoot, pin);
+  return true;
+}
 
 export interface Close {
   plan: Plan;

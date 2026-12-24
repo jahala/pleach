@@ -1,5 +1,6 @@
 import type { WorkerSpawnError } from './errors.ts';
 import type { AuditResult } from './plan.ts';
+import type { StackRed } from './rebuild.ts';
 
 // What a node's next worker is told, and what the journal keeps of what a gate,
 // a provider or a worker said. Text in, text out.
@@ -53,20 +54,38 @@ export function resumeEvidence(resumed: { sha: string; stat?: string }): string 
   return resumed.stat === undefined ? from : `${from}:\n${resumed.stat}`;
 }
 
-// The first prompt of a rebuilt node (issue #116): this node was verified, but
-// its work conflicts with what has landed since, and the tree it stands in is
-// the landed stack with its own verified work merged on top — the markers name
-// where the two sides diverge. The worker integrates the sibling's change and
-// the whole ladder judges the result.
-export function rebuildEvidence(onto: string, files: readonly string[]): string {
-  const filesLine =
-    files.length > 0
-      ? `Conflict markers are in: ${files.join(', ')}.`
-      : 'The merge left no conflict markers.';
+// A check of the work a rebuilt node stands with. The worker never saw it in its
+// own task, so it is named and said whose it is (D77).
+export function compositionEvidence(command: string, exitCode: number, output: string): string {
   return (
-    'This node was verified, but its work conflicts with work that has landed since. ' +
-    `The tree is the landed stack (${onto}) with your verified work merged on top. ` +
-    `${filesLine} Resolve the markers so both sides' intent holds, then finish the task.`
+    `Your own check passed, but '${command}' did not (exit ${exitCode}). It is the check of ` +
+    `work this tree already holds, and both must pass. Output tail:\n${outputTail(output)}`
+  );
+}
+
+// The first prompt of a rebuilt node: it was verified, and the landing refused
+// it, for a conflict with its siblings' work (issue #116) or for a check that
+// `red` names, which passes until this node's work is there (D77). The tree is
+// the stack without it, with its own verified work merged on top. The worker
+// integrates the two and the whole ladder judges the result.
+export function rebuildEvidence(
+  onto: string,
+  files: readonly string[],
+  red: StackRed | undefined,
+): string {
+  const why =
+    red === undefined
+      ? 'This node was verified, but its work conflicts with work that has landed since.'
+      : `This node was verified alone, but '${red.command}' fails once its work is combined ` +
+        "with the other nodes'.";
+  const markers =
+    files.length > 0
+      ? `Conflict markers are in: ${files.join(', ')}. Resolve them so both sides' intent holds`
+      : 'The merge left no conflict markers. Change what the two sides need to work together';
+  const said = red === undefined ? '' : `\nWhat '${red.command}' printed:\n${red.outputTail}`;
+  return (
+    `${why} The tree is the landed stack (${onto}) with your verified work merged on top. ` +
+    `${markers}, then finish the task.${said}`
   );
 }
 

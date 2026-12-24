@@ -8,7 +8,7 @@ import type { ResumedFrom, RunNodeResult } from './attempt.ts';
 import { type ClosedSet, resolveBases, seedClosure } from './closed-set.ts';
 import type { Close } from './closing.ts';
 import type { ConductorDeps, RunSummary } from './deps.ts';
-import { isolateStart, rebuildStart, resumeFrom, sealedRedOf } from './node-start.ts';
+import { isolateStart, rebuildRun, rebuildStart, resumeFrom } from './node-start.ts';
 import { PlanInForce, type PlanReload } from './plan-in-force.ts';
 import { type Rebuild, reopen } from './redispatch.ts';
 import { copyRunJournalOrJournal, journalGapsOrJournal } from './run-journal.ts';
@@ -163,7 +163,8 @@ async function runUnderLock(
   // itself cannot go on: the journal refused a line.
   async function runOne(node: Node): Promise<void> {
     const hiring = hiringFor(deps, { source: plan.source, node: node.id });
-    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), baseRefs, hiring, {
+    const verified = { plan: plans.plan, closed, baseRefs };
+    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), verified, hiring, {
       ...opts,
       signal,
     });
@@ -281,20 +282,31 @@ function concurrency(plan: Plan, opts: RunPlanOpts): number {
   );
 }
 
+// The verified work a node may stand on: the plan in force, what is closed in it,
+// and the ref of each closed need.
+interface Verified {
+  plan: Plan;
+  closed: ClosedSet;
+  baseRefs: ReadonlyMap<string, string>;
+}
+
 // Run a node from where its tree starts. A rebuild stands on the stack its pin
 // names, never on a quarantine; any other node resumes the tree an earlier
 // attempt left, when there is one it may stand on.
 async function runFrom(
   node: Node,
   rebuild: Rebuild | undefined,
-  baseRefs: ReadonlyMap<string, string>,
+  { plan, closed, baseRefs }: Verified,
   deps: ConductorDeps,
   opts: RunPlanOpts,
 ): Promise<{ result: RunNodeResult } & Pick<Close, 'base' | 'durationMs' | 'spawned'>> {
   const fresh = opts.fresh === true;
   const resumed =
     rebuild === undefined && !fresh ? await resumeFrom(node, deps, opts.repoRoot) : undefined;
-  const rebuildRedSealedAt = rebuild === undefined ? undefined : await sealedRedOf(node, deps);
+  const rebuilt =
+    rebuild === undefined
+      ? undefined
+      : await rebuildRun(plan, node, rebuild, closed, deps, opts.repoRoot);
   const start =
     rebuild === undefined
       ? isolateStart(node, baseRefs, resumed?.sha)
@@ -312,8 +324,7 @@ async function runFrom(
       settleMs: opts.settleMs,
       fallbackProvider: opts.fallbackProvider,
       resumedFrom: resumed,
-      rebuildOnto: rebuild?.onto,
-      rebuildRedSealedAt,
+      rebuild: rebuilt,
       onSpawn: () => {
         spawned = true;
       },

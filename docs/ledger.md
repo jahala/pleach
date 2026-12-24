@@ -775,6 +775,18 @@ checkpoint but have different lifetimes and trust domains.**
   half repeated what a pull request that moves `UMBEL_REF` tests anyway. **Fix:** `canary.yml` is gone,
   every workflow may only read, stops at 15 minutes, and drops a pull request's older run when a newer one
   starts, and a test refuses a timer. Test: `test/integration/workflows.test.ts`.
+- **D77 ⚠ [issue #176] Nodes that passed alone and failed together had no way on but a hand merge.** Five
+  nodes built in parallel each passed their smoke; at land the stack failed typecheck, the refusal named
+  all five, and a conductor merged them in a scratch tree outside pleach's record. Two causes. The search
+  for the culprit ran every sink's smoke on every smaller stack, so a smoke whose own node was absent was
+  red and blamed whoever was there. And a red composition, unlike a conflict (D48), left nothing for the
+  next run to do. **Fix:** a probe runs only the smokes of the sinks it holds; every culprit is pinned at
+  the stack that passes without them, and the next run rebuilds it there by the conflict's own path, told
+  the red command and its output; the smokes of the verified work a rebuilt node stands on run after its
+  own, as the `composition` gate. A landing, or a re-audit that closes the node, clears the pin. **Not
+  done:** the issue also asks that such a worker may edit only files the plan names. That is a plan field,
+  so it goes to contract v1.2. Tests: `test/loop/land-gate.test.ts`, `test/loop/land-rebuild.test.ts`,
+  `test/e2e/land-composition.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

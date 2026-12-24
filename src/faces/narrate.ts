@@ -141,9 +141,9 @@ export function narrateEvent(e: Record<string, unknown>): string | null {
     case 'acceptance-cascade':
       return `↻ ${s(e.node)}: rebuilding — its base ${s(e.via)} was re-dispatched, so this close embeds stale work`;
     case 'land-rebuild':
-      return `↻ ${s(e.node)}: rebuilding on the landed stack (${s(e.onto).slice(0, 7)}) — a land conflict pinned it, so the sibling's change is integrated and re-gated`;
+      return `↻ ${s(e.node)}: rebuilding on the landed stack (${s(e.onto).slice(0, 7)}) — ${e.command === undefined ? 'a land conflict' : `'${s(e.command)}' failing at the landing`} pinned it, so its worker makes the two fit and every gate runs again`;
     case 'land-rebuild-done':
-      return `✓ ${s(e.node)}: rebuilt on the landed stack — the conflict pin is cleared`;
+      return `✓ ${s(e.node)}: rebuilt on the landed stack — its pin is cleared`;
     case 'not-closed':
       return `${s(e.node)}: ledger declined to close — local branch written, not verified`;
     case 'ledger-failed':
