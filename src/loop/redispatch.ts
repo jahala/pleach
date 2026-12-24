@@ -1,21 +1,23 @@
 import type { Plan } from '../core/plan.ts';
-import { rebuildRef } from '../core/rebuild.ts';
+import { pinnedRed, rebuildRef, type StackRed } from '../core/rebuild.ts';
 import { acceptanceOf } from '../core/receipt.ts';
 import type { ClosedSet } from './closed-set.ts';
 import type { ConductorDeps } from './deps.ts';
 
 // Closed nodes this run must build again, taken out of the closed set before
 // anything is scheduled. Three things reopen a close, in this order: its
-// acceptance changed (§D), a land conflict pinned it (issue #116), or a node it
-// was built on reopened.
+// acceptance changed (§D), a refused landing pinned it (issue #116, D77), or a
+// node it was built on reopened.
 
-// What a pinned node rebuilds on (issue #116): the stack its landing was refused
-// on, the branch's tip now when other work has landed since (D71), and the group
+// What a pinned node rebuilds on (issue #116): the stack its landing left it out
+// of, the branch's tip now when other work has landed since (D71), and the group
 // members that share the stack and come before (issue #175).
 export interface Rebuild {
   onto: string;
   tip?: string;
   after: string[];
+  // The check that was red on the composition, when that is what pinned it (D77).
+  red?: StackRed;
 }
 
 // `lines` are the journal lines that say what reopened and why. The caller
@@ -77,18 +79,26 @@ async function reopenPinned(
   }
   const rebuilds = new Map<string, Rebuild>();
   const lines: Record<string, unknown>[] = [];
+  const past = groups.size > 0 ? await deps.journal.readAll() : [];
   for (const [onto, group] of groups) {
     const tip = await landedSince(deps, repoRoot, onto);
     for (const [i, id] of group.entries()) {
       const after = group.slice(0, i);
+      const red = pinnedRed(past, id, onto);
       closed.delete(id);
-      rebuilds.set(id, { onto, after, ...(tip !== undefined ? { tip } : {}) });
+      rebuilds.set(id, {
+        onto,
+        after,
+        ...(tip !== undefined ? { tip } : {}),
+        ...(red !== undefined ? { red } : {}),
+      });
       lines.push({
         event: 'land-rebuild',
         node: id,
         onto,
         ...(tip !== undefined ? { tip } : {}),
         ...(after.length > 0 ? { after } : {}),
+        ...(red !== undefined ? { command: red.command } : {}),
       });
     }
   }

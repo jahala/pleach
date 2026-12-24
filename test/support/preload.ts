@@ -9,6 +9,8 @@ process.env.PLEACH_SETTLE_MS ??= '0';
 
 // A timeout here catches a hang, never slowness (ledger D54): an e2e test runs
 // the CLI several times over, and a busy machine takes longer than bun's 5 s.
+// Under `--parallel` every file gets it. A plain `bun test` of several files
+// gives it to the first alone, so pass `--timeout 60000` there.
 setDefaultTimeout(60_000);
 
 // Issue #174: worktrees must live outside `.git/` (Biome turns its React rules

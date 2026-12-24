@@ -28,6 +28,7 @@ export function landingWith(git: Git, worktrees: Worktrees): Landing {
         return {
           cwd: tree.path,
           baseSha,
+          sha,
           dispose: tree.dispose,
           // Refused when the branch moved meanwhile, or when uncommitted changes
           // overlap; the checkout is then exactly as it was.

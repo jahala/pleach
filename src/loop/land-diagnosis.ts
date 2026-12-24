@@ -1,16 +1,10 @@
 import { LandBlockedError } from '../core/errors.ts';
-import {
-  type Landing,
-  provisionStack,
-  runSmokes,
-  type Sink,
-  type StackRed,
-  setupsOf,
-  smokesOf,
-} from './land-gates.ts';
+import { rebuildRef, type StackRed } from '../core/rebuild.ts';
+import { setupsOf, smokesOf } from './composition.ts';
+import { type Landing, provisionStack, runSmokes, type Sink } from './land-gates.ts';
 
 // Which sinks broke a red stack. The policy stays refuse-all; the diagnosis is
-// what the operator is told.
+// what the operator is told, and what the next run rebuilds (D77).
 
 // A culprit keeps the red of the stack that caught it, never the last one the
 // search happened to see (issues #124, #176).
@@ -19,7 +13,13 @@ interface Culprit {
   red: StackRed;
 }
 
-type Probe = (sinks: readonly Sink[]) => Promise<StackRed | null>;
+// What a stack of only some sinks came to, and the commit it was judged at.
+interface Probed {
+  red: StackRed | null;
+  sha: string;
+}
+
+type Probe = (sinks: readonly Sink[]) => Promise<Probed>;
 
 // Always throws: a red stack lands nothing, whatever the diagnosis finds.
 export async function diagnose(
@@ -27,18 +27,17 @@ export async function diagnose(
   sinks: readonly Sink[],
   red: StackRed,
 ): Promise<never> {
-  const { journal } = landing.deps;
-  const smokes = smokesOf(landing.plan, sinks);
-  const probe: Probe = (subset) => probeStack(landing, subset, smokes);
+  const { isolate, journal } = landing.deps;
+  const probe: Probe = (subset) => probeStack(landing, subset);
   const announce = (testing: readonly Sink[], context: readonly Sink[]) =>
     journal.append({ event: 'land-bisect', testing: idsOf(testing), context: idsOf(context) });
 
   const culprits = await search(sinks, red, probe, announce);
 
   // The rest must pass without them, or the diagnosis cannot be trusted: say so
-  // instead of naming names. One sink alone has no rest.
+  // instead of naming names. With no rest, the stack is the branch itself.
   const rest = sinks.filter((sink) => !culprits.some((culprit) => culprit.sink === sink));
-  const incoherent = rest.length === 0 ? null : await probe(rest);
+  const { red: incoherent, sha: stackSha } = await probe(rest);
   if (incoherent !== null) {
     await journal.append({ event: 'land-integrity-failed', ...incoherent });
     throw new LandBlockedError(
@@ -47,18 +46,24 @@ export async function diagnose(
     );
   }
 
-  for (const culprit of culprits) {
+  // Every culprit is pinned at the one stack that passes without them, so the
+  // next run rebuilds the group on it, as it does for conflicting sinks (D77).
+  for (const { sink, red: caught } of culprits) {
+    const pin = rebuildRef(sink.id);
+    await isolate.setRef(landing.repoRoot, pin, stackSha);
     await journal.append({
       event: 'land-culprit',
-      node: culprit.sink.id,
-      command: culprit.red.command,
-      outputTail: culprit.red.outputTail,
+      node: sink.id,
+      ...caught,
+      stackSha,
+      rebuildRef: pin,
     });
   }
   throw new LandBlockedError(
     `land gate failed on the composition — culprit sink(s): ` +
       `${idsOf(culprits.map((culprit) => culprit.sink)).join(', ')} ` +
-      `('${red.command}' red on the stack); nothing lands`,
+      `('${red.command}' red on the stack); nothing lands. Each is pinned for a rebuild on ` +
+      `the stack that passes without them (run 'pleach run <plan>', then land again)`,
   );
 }
 
@@ -86,14 +91,14 @@ async function search(
     const left = candidates.slice(0, middle);
     const right = candidates.slice(middle);
     await announce(left, good);
-    const leftRed = await probe([...good, ...left]);
+    const { red: leftRed } = await probe([...good, ...left]);
     if (leftRed === null) {
       good.push(...left);
       return narrow(right, red);
     }
     await narrow(left, leftRed);
     // A culprit on the left does not clear the right.
-    const rightRed = await probe([...good, ...right]);
+    const { red: rightRed } = await probe([...good, ...right]);
     if (rightRed === null) good.push(...right);
     else await narrow(right, rightRed);
   }
@@ -101,18 +106,17 @@ async function search(
   return culprits;
 }
 
-// The gate, over a stack of only these sinks, provisioned for them alone.
-async function probeStack(
-  landing: Landing,
-  sinks: readonly Sink[],
-  smokes: ReturnType<typeof smokesOf>,
-): Promise<StackRed | null> {
+// The gate, over a stack of only these sinks: provisioned for them, and asked
+// only their own smokes. An absent sink's smoke is red for want of its work, and
+// would blame whoever is there.
+async function probeStack(landing: Landing, sinks: readonly Sink[]): Promise<Probed> {
   const { deps, plan, repoRoot } = landing;
   const refs = sinks.map((sink) => sink.ref);
   const stack = await deps.isolate.landStack(repoRoot, refs);
   try {
     await provisionStack(landing, stack.cwd, setupsOf(plan, sinks), 'bisect-probe');
-    return await runSmokes(landing, stack.cwd, smokes, { retry: false });
+    const smokes = smokesOf(plan, sinks);
+    return { red: await runSmokes(landing, stack.cwd, smokes, { retry: false }), sha: stack.sha };
   } finally {
     await stack.dispose();
   }

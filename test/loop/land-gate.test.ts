@@ -10,7 +10,7 @@ import { describe, expect, test } from 'bun:test';
 import { LandBlockedError } from '../../src/core/errors.ts';
 import { PlanSchema } from '../../src/core/plan.ts';
 import { landPlan } from '../../src/loop/land.ts';
-import { makeHarness } from './harness.ts';
+import { makeHarness, stackShaOf } from './harness.ts';
 
 const OPTS = { repoRoot: '/r' };
 
@@ -124,50 +124,136 @@ describe('the land gate (§A)', () => {
     expect(h.log.of('land').length).toBe(0);
   });
 
-  test('incoherent diagnosis: the culprit-free subset also fails — integrity event, nothing lands', async () => {
-    // test-b red on EVERY land stack (even solo) AND test-a red whenever
-    // node/b is present: bisect blames b, but the b-free recheck still fails
-    // test-b?? No — b-free stacks lack test-b's owner yet the gate union still
-    // runs test-b... the union comes from the PLAN, so test-b runs on the
-    // recheck too and stays red: the diagnosis cannot be coherent. Say so.
-    const h = closedHarness(['a', 'b'], (argv, cwd) =>
-      argv[0] === 'test-b' && cwd.startsWith('land:')
-        ? { output: 'red everywhere', exitCode: 1 }
-        : { output: '', exitCode: 0 },
-    );
-    const plan = sinkPlan({ a: 'test-a', b: 'test-b' });
-
-    await expect(landPlan(plan, h.deps, OPTS)).rejects.toThrow(LandBlockedError);
-    expect(h.log.of('land').length).toBe(0);
-    expect(
-      h.journal.some((e) => e.event === 'land-integrity-failed' || e.event === 'land-culprit'),
-    ).toBe(true);
-  });
-
-  test('several culprits: each is named with its own output tail', async () => {
-    // a's smoke red when b is in the stack; b's smoke red when a is in the
-    // stack. Each passes alone (its own verification tree) and fails on the
-    // composition, so the bisect names both — and each culprit line must carry
-    // the tail that incriminated it, not the last red the bisect happened to see.
-    const h = closedHarness(['a', 'b'], (argv, cwd) => {
-      if (argv[0] === 'test-a' && cwd.includes('node/b')) {
-        return { output: 'RED: A', exitCode: 1 };
+  // D77 (issue #176): a smoke asks about its own node's work, so it answers only
+  // on a stack that holds it. Running all of them on every probe blamed sinks
+  // whose one fault was that another sink's check was red without its work.
+  test('a probe runs the smokes of the sinks it holds, so an innocent sink is never blamed', async () => {
+    const h = closedHarness(['a', 'b', 'c'], (argv, cwd) => {
+      const owner = argv[0]?.replace('test-', '') ?? '';
+      if (!cwd.startsWith('land:') || !argv[0]?.startsWith('test-')) {
+        return { output: '', exitCode: 0 };
       }
-      if (argv[0] === 'test-b' && cwd.includes('node/a')) {
-        return { output: 'RED: B', exitCode: 1 };
-      }
-      return { output: '', exitCode: 0 };
+      if (!cwd.includes(`node/${owner}`)) return { output: `no ${owner} here`, exitCode: 1 };
+      return owner === 'a' && cwd.includes('node/c')
+        ? { output: 'c broke a', exitCode: 1 }
+        : { output: '', exitCode: 0 };
     });
-    const plan = sinkPlan({ a: 'test-a', b: 'test-b' });
+    const plan = sinkPlan({ a: 'test-a', b: 'test-b', c: 'test-c' });
 
     await expect(landPlan(plan, h.deps, OPTS)).rejects.toThrow(LandBlockedError);
 
     const culprits = h.journal.filter((e) => e.event === 'land-culprit');
-    expect(culprits.map((c) => c.node).sort()).toEqual(['a', 'b']);
-    const tailOf = new Map(culprits.map((c) => [c.node, String(c.outputTail)]));
-    expect(tailOf.get('a')).toContain('RED: B');
-    expect(tailOf.get('b')).toContain('RED: A');
+    expect(culprits.map((c) => c.node)).toEqual(['c']);
+    expect(culprits[0]).toMatchObject({ command: 'test-a', outputTail: 'c broke a' });
+  });
+
+  test('incoherent diagnosis: the culprit-free stack fails too, so nobody is named or pinned', async () => {
+    // test-a passes alone while the search runs and is red when the rest is
+    // checked again: a check that changes its mind cannot name anyone.
+    let alone = 0;
+    const h = closedHarness(['a', 'b'], (argv, cwd) => {
+      if (argv[0] !== 'test-a' || !cwd.startsWith('land:')) return { output: '', exitCode: 0 };
+      if (cwd.includes('node/b')) return { output: 'red together', exitCode: 1 };
+      alone += 1;
+      return alone === 1 ? { output: '', exitCode: 0 } : { output: 'red alone', exitCode: 1 };
+    });
+    const plan = sinkPlan({ a: 'test-a', b: 'test-b' });
+
+    await expect(landPlan(plan, h.deps, OPTS)).rejects.toThrow(LandBlockedError);
     expect(h.log.of('land').length).toBe(0);
+    expect(h.journal.find((e) => e.event === 'land-integrity-failed')).toMatchObject({
+      command: 'test-a',
+      outputTail: 'red alone',
+    });
+    expect(h.journal.some((e) => e.event === 'land-culprit')).toBe(false);
+    expect(h.log.of('setRef')).toEqual([]);
+  });
+
+  test('several culprits: each is named with its own output tail', async () => {
+    // b and c each break a's smoke in their own way, so the search finds both,
+    // and each culprit line must carry the tail that incriminated it, not the
+    // last red the search happened to see.
+    const h = closedHarness(['a', 'b', 'c'], (argv, cwd) => {
+      if (argv[0] !== 'test-a') return { output: '', exitCode: 0 };
+      if (cwd.includes('node/b')) return { output: 'RED: B', exitCode: 1 };
+      if (cwd.includes('node/c')) return { output: 'RED: C', exitCode: 1 };
+      return { output: '', exitCode: 0 };
+    });
+    const plan = sinkPlan({ a: 'test-a', b: 'test-b', c: 'test-c' });
+
+    await expect(landPlan(plan, h.deps, OPTS)).rejects.toThrow(LandBlockedError);
+
+    const culprits = h.journal.filter((e) => e.event === 'land-culprit');
+    expect(culprits.map((c) => [c.node, c.outputTail])).toEqual([
+      ['b', 'RED: B'],
+      ['c', 'RED: C'],
+    ]);
+    expect(h.log.of('land').length).toBe(0);
+  });
+});
+
+// ── D77 (issue #176): a red composition is work for the next run ─────────────
+// Nodes that pass alone and fail together used to leave the operator a hand
+// merge. A named culprit is pinned like a conflicting sink, at the stack of the
+// sinks that pass without it, and the next run rebuilds it there.
+describe('a red composition pins its culprits (D77)', () => {
+  const pin = (id: string) => `refs/pleach/rebuild/${id}`;
+
+  test('the culprit is pinned at the stack that passes without it', async () => {
+    const h = closedHarness(['a', 'b'], (argv, cwd) =>
+      argv[0] === 'test-a' && cwd.includes('node/b')
+        ? { output: 'b broke a', exitCode: 1 }
+        : { output: '', exitCode: 0 },
+    );
+    const plan = sinkPlan({ a: 'test-a', b: 'test-b' });
+
+    await expect(landPlan(plan, h.deps, OPTS)).rejects.toThrow(/pleach run <plan>/);
+
+    const stackSha = stackShaOf(['node/a']);
+    expect(h.git.refs.get(pin('b'))).toBe(stackSha);
+    expect(h.git.refs.has(pin('a'))).toBe(false);
+    expect(h.journal.find((e) => e.event === 'land-culprit')).toMatchObject({
+      node: 'b',
+      stackSha,
+      rebuildRef: pin('b'),
+    });
+  });
+
+  test('with no sink left that passes, the culprit is pinned at the branch itself', async () => {
+    const h = closedHarness(['a'], (argv, cwd) =>
+      argv[0] === 'test-a' && cwd.startsWith('land:')
+        ? { output: 'red', exitCode: 1 }
+        : { output: '', exitCode: 0 },
+    );
+    h.git.refs.set('main', 'main-tip');
+
+    await expect(landPlan(sinkPlan({ a: 'test-a' }), h.deps, OPTS)).rejects.toThrow(
+      LandBlockedError,
+    );
+    expect(h.git.refs.get(pin('a'))).toBe('main-tip');
+  });
+
+  test("an operator's own gate refuses without pinning anybody", async () => {
+    const h = closedHarness(['a', 'b'], (argv) =>
+      argv[0] === 'operator-gate' ? { output: 'no', exitCode: 1 } : { output: '', exitCode: 0 },
+    );
+    const plan = sinkPlan({ a: 'test-a', b: 'test-b' });
+
+    await expect(landPlan(plan, h.deps, { ...OPTS, landGates: ['operator-gate'] })).rejects.toThrow(
+      LandBlockedError,
+    );
+    expect(h.log.of('setRef')).toEqual([]);
+  });
+
+  // A pin answers one refusal. Once the node has landed, by a second try or by
+  // hand, a pin left behind would rebuild landed work on an old stack.
+  test('a landing clears the pins of the sinks it landed', async () => {
+    const h = closedHarness(['a', 'b']);
+    h.git.refs.set(pin('b'), 'old-stack');
+
+    await landPlan(sinkPlan({ a: 'test-a', b: 'test-b' }), h.deps, OPTS);
+
+    expect(h.git.refs.has(pin('b'))).toBe(false);
   });
 });
 

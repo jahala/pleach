@@ -30,8 +30,9 @@ import {
 import { runAuditLadder } from './audit-ladder.ts';
 import { disposeOrJournal } from './closing.ts';
 import { collectDelivery, saidBy, scanHygiene } from './collect.ts';
+import type { TreeCommand } from './composition.ts';
 import type { ConductorDeps, IsolateStart } from './deps.ts';
-import { execGateWithRetry, openGate, SCAN_EXIT } from './gates.ts';
+import { type CommandGate, execGateWithRetry, openGate, SCAN_EXIT } from './gates.ts';
 import type { RunWorkResult } from './run-work.ts';
 import { settleGate, workerTurn } from './worker-turn.ts';
 
@@ -161,6 +162,8 @@ async function climb(attempt: Attempt, start: IsolateStart): Promise<AttemptEnd>
   attempt.lane = 'smoke';
   const smoke = await smokeGate(attempt, tree);
   if (smoke !== null) return smoke;
+  const composition = await compositionGate(attempt, tree);
+  if (composition !== null) return composition;
 
   attempt.lane = 'audit';
   const audit = await auditGate(attempt, tree);
@@ -183,7 +186,7 @@ async function isolate(attempt: Attempt, start: IsolateStart): Promise<Step<void
   try {
     attempt.tree = {
       iso: await deps.isolate.isolate(node, start),
-      redSealedAt: opts.resumedFrom?.redSealedAt ?? opts.rebuildRedSealedAt,
+      redSealedAt: opts.resumedFrom?.redSealedAt ?? opts.rebuild?.redSealedAt,
     };
     return { kind: 'go', value: undefined };
   } catch (err) {
@@ -203,27 +206,54 @@ function firstWords(attempt: Attempt, { iso }: NodeTree, fresh: boolean): string
   const resumed =
     fresh && opts.resumedFrom !== undefined ? resumeEvidence(opts.resumedFrom) : undefined;
   let merges: string | undefined;
-  if (attempt.number === 1 && opts.rebuildOnto !== undefined) {
-    merges = rebuildEvidence(opts.rebuildOnto, iso.conflictFiles);
+  if (attempt.number === 1 && opts.rebuild !== undefined) {
+    merges = rebuildEvidence(opts.rebuild.onto, iso.conflictFiles, opts.rebuild.red);
   } else if (attempt.number === 1 && iso.conflictFiles.length > 0) {
     merges = `Resolve merge conflicts in: ${iso.conflictFiles.join(', ')}`;
   }
   return mergeEvidence(attempt.evidence, mergeEvidence(resumed, merges));
 }
 
-// Setup is idempotent by contract, so a retry runs it again in the same tree.
-async function setupGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEnd | null> {
-  const { node, deps, timeoutMs } = attempt.run;
-  if (!node.setup) return null;
-  const close = await openGate(deps.journal, node.id, attempt.number, 'setup');
-  const { output, exitCode } = await execGateWithRetry(deps, node.id, 'setup', node.setup, {
-    cwd: iso.cwd,
-    timeoutMs,
-    signal: attempt.run.opts.signal,
-  });
-  await close(exitCode, output);
-  attempt.facts.gates.push({ gate: 'setup', exitCode });
-  return commandGateEnd(attempt, 'setup', node.setup, exitCode, output);
+// Setup is idempotent by contract, so a retry runs it again in the same tree. A
+// rebuilt node's tree is set up for the nodes it shares it with too, whose
+// checks run in it (D77).
+async function setupGate(attempt: Attempt, tree: NodeTree): Promise<AttemptEnd | null> {
+  const { node, opts, timeoutMs } = attempt.run;
+  const own = node.setup ? [{ command: node.setup, timeoutMs }] : [];
+  return plainGates(attempt, tree, 'setup', [...own, ...others(opts.rebuild?.setups, node.setup)]);
+}
+
+// The checks of the work a rebuilt node stands with (D77). They passed until its
+// work was there, so its own smoke cannot say that the rebuild worked.
+async function compositionGate(attempt: Attempt, tree: NodeTree): Promise<AttemptEnd | null> {
+  const { node, opts } = attempt.run;
+  return plainGates(attempt, tree, 'composition', others(opts.rebuild?.smokes, node.accept.smoke));
+}
+
+const others = (commands: readonly TreeCommand[] = [], own: string | undefined) =>
+  commands.filter(({ command }) => command !== own);
+
+// Commands judged by their exit code alone. The first red ends the attempt.
+async function plainGates(
+  attempt: Attempt,
+  { iso }: NodeTree,
+  gate: CommandGate,
+  commands: readonly TreeCommand[],
+): Promise<AttemptEnd | null> {
+  const { node, deps, opts } = attempt.run;
+  for (const { command, timeoutMs } of commands) {
+    const close = await openGate(deps.journal, node.id, attempt.number, gate);
+    const { output, exitCode } = await execGateWithRetry(deps, node.id, gate, command, {
+      cwd: iso.cwd,
+      timeoutMs,
+      signal: opts.signal,
+    });
+    await close(exitCode, output);
+    attempt.facts.gates.push({ gate, exitCode });
+    const end = commandGateEnd(attempt, gate, command, exitCode, output);
+    if (end !== null) return end;
+  }
+  return null;
 }
 
 // The {prompt} shape's settle. A {phases} node settled before each of its gates

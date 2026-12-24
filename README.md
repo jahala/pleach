@@ -110,6 +110,7 @@ tree on `quarantine/<id>` and writes a receipt.
 | A git hook refuses the commit | Gate verdict like any other; tree kept on a snapshot no hook can refuse |
 | A git hook changes the commit | The node fails; nothing a gate did not judge is published |
 | A landing conflicts | Every conflicting sink is pinned at `refs/pleach/rebuild/<id>` and rebuilt by the next `pleach run` on the landed stack plus whatever has landed since, as one group in plan order, never merged by hand |
+| Nodes pass alone and fail together | The landing names the ones that bring the red and pins them the same way; the rebuild must pass the smokes of the work it stands on, not only its own |
 | A seam throws mid-node | Settles under `seam:<lane>`; the verdict names the next step |
 | The journal loses lines | Reported as `journal-gap` at the next run; each run keeps its own copy |
 | A worker or gate prints a secret | Redacted (`[REDACTED]`) before it reaches the journal, the log or a receipt |

@@ -1,10 +1,10 @@
 import { outputTail } from '../core/evidence.ts';
-import { rebuildRef } from '../core/rebuild.ts';
 import { mintReceipt, type Receipt } from '../core/receipt.ts';
 import { keepArtifactsOrJournal } from './artifacts.ts';
 import type { RunNodeResult } from './attempt.ts';
 import {
   type Close,
+  clearPin,
   commitVerified,
   disposeOrJournal,
   emitOrJournal,
@@ -151,7 +151,7 @@ async function settlePublished(
   // The rebuild pin is spent exactly here (issue #116); any other end keeps it
   // for the next run.
   if (close.base?.kind === 'land-rebuild') {
-    await deps.isolate.deleteRef(repoRoot, rebuildRef(node.id));
+    await clearPin(deps, repoRoot, node.id);
     await deps.journal.append({ event: 'land-rebuild-done', node: node.id });
   }
   return { as: 'closed', sha };

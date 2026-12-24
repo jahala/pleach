@@ -24,7 +24,7 @@ Enforced in review (and most by CI). Full detail in `ENGINEERING.md`:
 
 ## Running the tests
 
-`bun test` runs everything. The `core/` unit tests and the in-memory `loop/` tests run anywhere. The **integration** and **e2e** suites need the runtime substrate and skip cleanly unless you point them at it:
+`bun run test` runs everything, six files at a time. A plain `bun test` of several files falls back to bun's 5-second limit after the first one, which a busy machine exceeds. The `core/` unit tests and the in-memory `loop/` tests run anywhere. The **integration** and **e2e** suites need the runtime substrate and skip cleanly unless you point them at it:
 
 | Env var | What |
 |---|---|

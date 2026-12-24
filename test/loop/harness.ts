@@ -179,6 +179,9 @@ export class InMemoryGit {
 const LAND_BRANCH = 'main';
 const NO_COMMIT = '0'.repeat(40);
 
+// The commit a land stack of these refs ends on, in this world.
+export const stackShaOf = (refs: readonly string[]): string => `stack-of:${refs.join('+')}`;
+
 // ── receipt store naming ─────────────────────────────────────────────────────
 //
 // The real store (src/seams/receipts.ts) owns the directory and the filenames;
@@ -682,13 +685,15 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
     // refs so execScript-driven tests can simulate interaction failures.
     async landStack(_repoRoot, refs) {
       const cwd = `land:${refs.join('+')}`;
+      const baseSha = git.refs.get(LAND_BRANCH) ?? NO_COMMIT;
       log.push('landStack', undefined, cwd);
       return {
         cwd,
         // The landing target's tip before these merges (D18's `{base}`). This
         // world lands on 'main'; a world with no tip yet answers git's own
         // "there is no such commit".
-        baseSha: git.refs.get(LAND_BRANCH) ?? NO_COMMIT,
+        baseSha,
+        sha: refs.length === 0 ? baseSha : stackShaOf(refs),
         publish: async (): Promise<{ branch: string; sha: string }> => {
           log.push('land', undefined, refs.join(','));
           if (opts.landThrows) throw opts.landThrows;

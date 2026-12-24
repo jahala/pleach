@@ -59,9 +59,24 @@ verified branch on top with the conflict markers in the tree — so a worker
 integrates the sibling's change and the whole gate ladder judges the result. The
 close records `facts.base.kind: 'land-rebuild'`, and on publish the pin is
 cleared with `land-rebuild-done`; any other verdict keeps the pin for the next
-run. Nothing is published that a gate did not judge: the commit that lands is the one
+run.
+
+Nodes that pass alone can still fail together: git merges them, and a smoke goes red on
+the stack. The landing finds the sinks that bring the red by building smaller stacks,
+each asked only the smokes of the sinks in it, and pins them at the stack that passes
+without them (`land-culprit`, with the command and its output). The next `pleach run`
+rebuilds them there by the same path as a conflict, and the first prompt says which
+command failed and what it printed. The worker may change any file, a sibling's too.
+
+A rebuilt node answers for more than itself. After its own smoke, the smokes of the
+verified work it stands on run in its tree, as the `composition` gate, with their setups
+before them. Work that a later node in the tree was built on is left out, as it is at a
+landing. A red goes back to the worker like any other. An operator's `--land-gate` pins
+nobody: it judges the landing as a whole and names no node.
+
+Nothing is published that a gate did not judge: the commit that lands is the one
 the gates ran on, and a landing halted with Ctrl-C ends its gate, removes its stack and
-lands nothing.
+lands nothing. A landing clears the pins of the nodes it landed.
 
 It holds a lock of its own beside the run's, so it never queues behind gates it has
 no stake in. Settled work lands while the run is still building the rest, two

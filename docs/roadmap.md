@@ -11,13 +11,8 @@ The state of the code itself is in the latest review, [`reviews/`](reviews/).
 
 | Issue | What it gives | Why here |
 |---|---|---|
-| #176 | Nodes that pass alone and fail together get an integration attempt, recorded as its own node, instead of a hand merge. | The last place where pleach hands its own job back to a person. |
 | #129 | A gate that already ran on an unchanged tree is not run again. | Slow checks run at least four times per node today. What it needs from tend2 is there (`verify --accept-record`). |
 | #178 | One cap on workers for every run in a repository. | Matters once several plans run at the same time, which is already common here. |
-
-**#176** touches `loop/land.ts`, `loop/land-diagnosis.ts` and `core/rebuild.ts`. A landing already names the
-nodes that fail together, and a conflicting node is already rebuilt on the composed stack (D48, D57). The
-work is to hand the nodes that fail together to one worker, on that stack, the same way.
 
 **#129** touches `loop/gates.ts`, `loop/audit-ladder.ts` and `loop/land-gates.ts`. The danger is reuse that
 hides a failure. The rules are written in the umbrella's `contracts/delivery.md`, "What a gate may trust".

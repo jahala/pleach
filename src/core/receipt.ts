@@ -32,7 +32,7 @@ function majorOf(version: string): string | undefined {
 }
 
 export interface GateRecord {
-  gate: string; // ladder step: 'setup' | 'marker' | 'hygiene[:<kind>]' | 'smoke' | 'audit-tamper'
+  gate: string; // ladder step: 'setup' | 'marker' | 'hygiene[:<kind>]' | 'smoke' | 'composition' | 'audit-tamper'
   exitCode: number;
   // sha256 of the failing gate's journaled output tail — the journal keeps
   // the verbatim text; the sealed receipt keeps the pointer.
@@ -76,7 +76,7 @@ export interface ReceiptFacts {
   // rebuilt, so a resumed close that carried that fix stays distinguishable
   // from one that stood on the tree exactly as it was quarantined.
   // `land-rebuild` (issue #116) is the same fact for a node rebuilt on the
-  // stack a land conflict pinned it at: `sha` is the stack commit.
+  // stack a refused landing pinned it at: `sha` is the stack commit.
   base?:
     | { kind: 'quarantine'; sha: string; moved?: boolean }
     | { kind: 'land-rebuild'; sha: string };

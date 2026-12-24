@@ -68,7 +68,11 @@ export function shellGuardRefusal(command: string): string | null {
   return refusal === null ? null : `command ${refusal}`;
 }
 
-// The exec gates (setup, smoke) get ONE gate-only retry in the same
+// The gates that run a command a plan names. `composition` is another node's
+// smoke, asked of a rebuilt node that shares a tree with it (D77).
+export type CommandGate = 'setup' | 'smoke' | 'composition';
+
+// These gates get ONE gate-only retry in the same
 // provisioned worktree before a red becomes worker evidence — the land gate's
 // flaky-retry doctrine at node level (D10, decker wave 2): a worker prompted
 // to fix a failure that wasn't its fault "fixes" something that isn't broken,
@@ -79,7 +83,7 @@ export function shellGuardRefusal(command: string): string | null {
 export async function execGateWithRetry(
   deps: ConductorDeps,
   nodeId: string,
-  gate: 'setup' | 'smoke',
+  gate: CommandGate,
   command: string,
   opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
 ): Promise<ExecResult> {

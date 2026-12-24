@@ -96,6 +96,8 @@ describe('isolate seam — land', () => {
     const sha = await nodeBranch('node/one', 'one.txt', 'one\n');
     const stack = await createIsolateSeam(exec, repo).landStack(repo, ['node/one']);
     try {
+      // What a refusal pins, so it is the commit the gates judged too (D77).
+      expect(stack.sha).toBe(sha);
       await writeFile(join(stack.cwd, 'gate.txt'), 'a gate wrote this\n');
       await gitIn(stack.cwd, 'add', 'gate.txt');
       await gitIn(stack.cwd, 'commit', '-m', 'by a gate');

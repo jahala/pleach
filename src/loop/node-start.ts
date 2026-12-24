@@ -1,5 +1,7 @@
-import type { Node } from '../core/plan.ts';
-import type { ResumedFrom } from './attempt.ts';
+import type { Node, Plan } from '../core/plan.ts';
+import type { RebuildRun, ResumedFrom } from './attempt.ts';
+import type { ClosedSet } from './closed-set.ts';
+import { companionsOf, setupsOf, smokesOf } from './composition.ts';
 import type { ConductorDeps, IsolateStart } from './deps.ts';
 import type { Rebuild } from './redispatch.ts';
 
@@ -129,11 +131,26 @@ export async function resumeFrom(
   };
 }
 
-// A phased node rebuilt on the stack re-enters its work list after the red phase
-// its own verified branch already sealed (issue #116), as a resume does.
-export async function sealedRedOf(node: Node, deps: ConductorDeps): Promise<number | undefined> {
+// What a rebuilt node's run is told: why it was pinned, what it answers for
+// beside its own work (D77), and the red phase its own verified branch already
+// sealed (issue #116), after which a phased node re-enters its work list.
+export async function rebuildRun(
+  plan: Plan,
+  node: Node,
+  rebuild: Rebuild,
+  closed: ClosedSet,
+  deps: ConductorDeps,
+  repoRoot: string,
+): Promise<RebuildRun> {
+  const companions = await companionsOf(plan, node, rebuild, closed, deps, repoRoot);
   const redSealedAt = (await deps.receipts.read(node.id))?.facts.redSealedAt;
-  return redSealedAt !== undefined && sealsRed(node, redSealedAt) ? redSealedAt : undefined;
+  return {
+    onto: rebuild.onto,
+    setups: setupsOf(plan, companions),
+    smokes: smokesOf(plan, companions),
+    ...(rebuild.red !== undefined ? { red: rebuild.red } : {}),
+    ...(redSealedAt !== undefined && sealsRed(node, redSealedAt) ? { redSealedAt } : {}),
+  };
 }
 
 // Does the node's work list still call phase `index` a red? The seal a close
