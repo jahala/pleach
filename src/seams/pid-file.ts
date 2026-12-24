@@ -92,6 +92,7 @@ async function readText(path: string): Promise<string | null> {
   try {
     return await readFile(path, 'utf8');
   } catch {
+    // Let go of between two looks: no text is the answer, and the caller looks again.
     return null;
   }
 }

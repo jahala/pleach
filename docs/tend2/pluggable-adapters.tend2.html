@@ -44,9 +44,9 @@ The generalization layer: the two ports [the conductor loop](conductor-loop.tend
 A non-tend, non-umbel user runs pleach standalone on git, or wires any runner/ledger via a pleach.config.ts, without forking the engine. tend + umbel become reference adapters rather than requirements. pleach is also usable as a library (import { runPlan, buildDeps } from 'pleach') and runnable with zero external tooling via the scripted runner.
 
 ## Tests
-- [x] (code) resolveSeams loads a pleach.config.ts and returns its custom runner + ledger (not the defaults). · test/integration/config-resolve.test.ts @f996993c70056c · by cli
-- [x] (code) With no config and no --tend-module, resolveSeams defaults to gitLedger — pleach runs standalone. · test/integration/config-resolve.test.ts @5ed19f5c70056c · by cli
-- [x] (code) A missing (explicit --config) or malformed pleach.config.ts throws the typed ConfigError. · test/integration/config-resolve.test.ts @f488301c70056c · by cli
+- [x] (code) resolveSeams loads a pleach.config.ts and returns its custom runner + ledger (not the defaults). · test/integration/config-resolve.test.ts @f99699341ce96f · by cli
+- [x] (code) With no config and no --tend-module, resolveSeams defaults to gitLedger — pleach runs standalone. · test/integration/config-resolve.test.ts @5ed19f541ce96f · by cli
+- [x] (code) A missing (explicit --config) or malformed pleach.config.ts throws the typed ConfigError. · test/integration/config-resolve.test.ts @f48830141ce96f · by cli
 - [x] (code) gitLedger.readClosed lists node/* branches → Map<id,sha> (resume record, non-node branches excluded); emitVerdict returns {closed: status==='done'}. · test/integration/git-ledger.test.ts @d8bc07c
 - [x] (code) planJsonSchema() emits the @agent-contract/plan contract as a JSON Schema describing nodes/goal/source — kept OUT of the drift-pinned plan.ts. · test/unit/plan-schema-export.test.ts @ebdb652
 - [x] (code) The package root ('pleach' / src/index.ts) exports the programmatic surface: runPlan, validatePlan, planJsonSchema, buildDeps, the typed errors, and the public types. · test/unit/library-export.test.ts @7f8c761 · by cli
