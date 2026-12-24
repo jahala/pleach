@@ -44,6 +44,7 @@
     "docs/journal.md",
     ".claude/skills/pleach-plan"
   ],
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "test": "bun test --parallel=6",
     "typecheck": "tsc --noEmit",

@@ -17,6 +17,8 @@ jobs:
           # shallow clone would make that comparison pass vacuously.
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Typecheck
@@ -40,6 +42,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - uses: actions/checkout@v7
