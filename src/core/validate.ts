@@ -1,5 +1,5 @@
-import { shellOperatorRefusal } from './argv.ts';
-import { ArgvParseError, PlanInvalidError } from './errors.ts';
+import { commandFault } from './argv.ts';
+import { PlanInvalidError } from './errors.ts';
 import type { Node, Plan } from './plan.ts';
 
 export const DEFAULT_WORKER_PROVIDER = 'claude';
@@ -138,16 +138,6 @@ function execCommands(node: Node): [string, string][] {
   if (node.setup !== undefined) commands.push(['setup', node.setup]);
   if (node.accept.smoke !== undefined) commands.push(['accept.smoke', node.accept.smoke]);
   return commands;
-}
-
-// Why exec would refuse `command`, or null when it would run it.
-function commandFault(command: string): string | null {
-  try {
-    return shellOperatorRefusal(command);
-  } catch (err) {
-    if (err instanceof ArgvParseError) return `cannot be tokenised: ${err.message}`;
-    throw err;
-  }
 }
 
 // Level-order Kahn: each wave is the set of nodes whose dependencies are all

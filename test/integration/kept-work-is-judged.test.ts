@@ -3,9 +3,9 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitLedger } from '../../src/adapters/git.ts';
-import { PlanSchema } from '../../src/core/plan.ts';
+import { PlanSchema, type Verdict } from '../../src/core/plan.ts';
 import { auditNode } from '../../src/loop/audit-node.ts';
-import type { ConductorDeps, RunnerSeam, Worker } from '../../src/loop/deps.ts';
+import type { ConductorDeps, LedgerSeam, RunnerSeam, Worker } from '../../src/loop/deps.ts';
 import { landPlan } from '../../src/loop/land.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { exec } from '../../src/seams/exec.ts';
@@ -13,7 +13,7 @@ import { createIsolateSeam } from '../../src/seams/isolate.ts';
 import { makeHarness, stop } from '../loop/harness.ts';
 import { createRepo, execLocal, gitIn } from '../support/git-repo.ts';
 
-// ledger: D81, D82, D83, D84, D86, D87 — what pleach keeps from an attempt that
+// ledger: D81, D82, D83, D84, D86, D87, D91, D92, D94 — what pleach keeps from an attempt that
 // failed is judged by nobody. Whatever picks it up again, a re-run, a re-audit
 // or a landing, must put all of it in front of every check, and must be sure
 // whose it is. Real git throughout: the faults were in what git was told.
@@ -43,11 +43,15 @@ type Build = (cwd: string, turn: number) => Promise<void>;
 function world(build: Build) {
   const h = makeHarness();
   const auditor = { says: PASS };
+  const prompts: string[] = [];
+  const verdicts: Verdict[] = [];
   let turns = 0;
   const runner: RunnerSeam = {
     async spawnWorker({ provider, cwd }): Promise<Worker> {
       return {
-        send: async () => {},
+        send: async (text) => {
+          if (provider !== 'codex') prompts.push(text);
+        },
         wait: async () => {
           if (provider === 'codex') return stop({ finalMessage: auditor.says });
           await build(cwd, turns);
@@ -59,9 +63,18 @@ function world(build: Build) {
     },
   };
   const isolate = createIsolateSeam(exec, repo);
-  const deps: ConductorDeps = { ...h.deps, ledger: gitLedger({ repo }), isolate, exec, runner };
+  const git = gitLedger({ repo });
+  const ledger: LedgerSeam = {
+    ...git,
+    emitVerdict: (verdict, source) => {
+      verdicts.push(verdict);
+      return git.emitVerdict(verdict, source);
+    },
+  };
+  const deps: ConductorDeps = { ...h.deps, ledger, isolate, exec, runner };
   const resumes = () => h.journal.map((e) => e.event).filter((e) => /resume/.test(String(e)));
-  return { deps, auditor, receipts: h.receipts, resumes };
+  const { receipts, artifacts } = h;
+  return { deps, auditor, receipts, artifacts, prompts, verdicts, resumes };
 }
 
 const writes =
@@ -396,5 +409,47 @@ describe('a re-audit closes only what the build proved (D87)', () => {
     auditor.says = PASS;
     expect((await auditNode(p, 'n', deps, { repoRoot: repo })).status).toBe('closed');
     expect(await filesOf('node/n')).toEqual(['init.txt', 'work.txt']);
+  });
+});
+
+describe('a close says what is its own', () => {
+  test.each([
+    ['closes', PASS],
+    ['refuses', PROSE],
+  ])('a re-audit that %s leaves no earlier artifact as the latest (D91)', async (_, second) => {
+    const { deps, auditor, artifacts } = world(writes('work.txt'));
+    auditor.says = PROSE;
+    const p = plan({ accept: { smoke: 'true', audit } });
+    await run(p, deps);
+    const latest = () => [...artifacts.keys()].filter((path) => path.endsWith('/n.handback.md'));
+    expect(latest()).toHaveLength(1);
+    auditor.says = second;
+    await auditNode(p, 'n', deps, { repoRoot: repo });
+    expect(latest()).toEqual([]);
+    // The build's own copy stays, under the name its receipt gives.
+    expect([...artifacts.keys()].filter((path) => path.endsWith('.handback.md'))).toHaveLength(1);
+  });
+
+  test('a phased node counts the test its red phase sealed (D92)', async () => {
+    const { deps, receipts, verdicts } = world(writes('red.test.txt', 'impl.txt'));
+    expect((await run(plan({ work: phased }), deps)).closed).toEqual(['n']);
+    expect(receipts.get('n')?.facts.stagedFiles).toBe(2);
+    expect(verdicts.at(-1)?.evidence.filesTouched.sort()).toEqual(['impl.txt', 'red.test.txt']);
+  });
+
+  test('a resumed worker is told of the work, and not that it starts from nothing (D94)', async () => {
+    const { deps, prompts } = world(writes('work.txt', 'more.txt'));
+    await run(plan({ accept: { smoke: 'false' } }), deps);
+    await run(plan({ accept: { smoke: 'true' } }), deps);
+    expect(prompts.at(-1)).toContain('resuming work interrupted at');
+    expect(prompts.at(-1)).not.toContain('previous attempt');
+  });
+
+  test('a retried worker is told why the last attempt failed (D94)', async () => {
+    const { deps, prompts } = world(writes('work.txt', 'more.txt'));
+    const p = plan({ accept: { smoke: 'test -f more.txt' }, policy: { maxAttempts: 2 } });
+    expect((await run(p, deps)).closed).toEqual(['n']);
+    expect(prompts.at(-1)).toContain('previous attempt failed');
+    expect(prompts.at(-1)).toContain('did not survive');
   });
 });

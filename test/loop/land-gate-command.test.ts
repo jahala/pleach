@@ -214,4 +214,15 @@ describe('landPlan --land-gate (D18)', () => {
     expect(refused?.exitCode).toBe(-1);
     expect(String(refused?.outputTail)).toContain('bash -lc');
   });
+
+  test('a gate with an open quote is refused the same way, and the journal says so (D89)', async () => {
+    const p = plan([{ id: 'a', setup: 'install-a', smoke: 'test-a' }]);
+    const h = closedHarness(['a'], () => ({ output: '', exitCode: 0 }));
+    const landing = landPlan(p, h.deps, { repoRoot: REPO, landGates: ["bash -lc 'stamps"] });
+
+    await expect(landing).rejects.toBeInstanceOf(LandBlockedError);
+    const refused = h.journal.find((e) => e.event === 'land-gate-refused');
+    expect(refused?.command).toBe("bash -lc 'stamps");
+    expect(String(refused?.outputTail)).toContain('unterminated single quote');
+  });
 });

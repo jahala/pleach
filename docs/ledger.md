@@ -857,6 +857,29 @@ every gate (jahala/pleach#173). Each was reproduced on master before it was fixe
   `test/integration/kept-work-is-judged.test.ts`.
 - **D88 ◦ [review] `run --land` learned of a land gate that cannot run after building the whole plan.** **Fix:**
   asked first. Test: `test/e2e/land-honestly.test.ts`.
+- **D89 ⚠ [review] `run --land` lost the run's summary when the landing was refused, and learned of a mistyped
+  sink after the whole build.** Every node could be verified and standard output was empty, so a script
+  could not tell that from a crash. A land gate with an open quote ended the landing with no journal line.
+  **Fix:** the summary is printed before the refusal; sinks and gates are checked against the plan before
+  anything is built; an open quote is refused as a gate that cannot run. Tests:
+  `test/e2e/land-honestly.test.ts`, `test/loop/land-gate-command.test.ts`.
+- **D90 ⚠ [review] A stop meant for a run that died emptied the next run.** The marker carried no owner, so the
+  next run found it, started nothing and reported every node as skipped. **Fix:** the marker holds the pid
+  of the run it is for. Test: `test/integration/stop.test.ts`.
+- **D91 ◦ [review] After a re-audit, the earlier close's files still stood as the latest.** The findings log and
+  the handback under the node's plain name belonged to a close that had been replaced. **Fix:** a re-audit
+  drops the plain names; the build's own copies stay. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D92 ◦ [review] A phased node's record left out the test its red phase wrote.** The verdict's `filesTouched`
+  and the receipt's `stagedFiles` came from the last commit alone. **Fix:** both are read from the verified
+  base. Test: `test/integration/kept-work-is-judged.test.ts`.
+- **D93 ◦ [review] The secret scan refused two things that are no secret.** A vendor's documented example assigned
+  without quotes, and a name such as one that starts with `task_test_`, which holds Stripe's prefix.
+  **Fix:** `NAME=` is no part of the credential, and that prefix must start a word. Tests:
+  `test/unit/hygiene-allowlist.test.ts`, `test/unit/hygiene.test.ts`.
+- **D94 ◦ [review] A resumed worker was told that it started from nothing.** The words for a retry stood above the
+  words saying which work the tree already held. **Fix:** only a retry is told of a failed attempt. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

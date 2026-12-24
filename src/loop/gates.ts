@@ -59,21 +59,12 @@ export async function guardedExec(
   command: string,
   opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
 ): Promise<ExecResult> {
-  const refusal = shellGuardRefusal(command);
+  const refusal = shellOperatorRefusal(command);
   if (refusal !== null) {
     // No child ran, so there is no stdout — pleach's own finding, on `output`.
-    return { output: refusal, stdout: '', exitCode: GUARD_REFUSED_EXIT };
+    return { output: `command ${refusal}`, stdout: '', exitCode: GUARD_REFUSED_EXIT };
   }
   return exec(toArgv(command), opts);
-}
-
-// The guard as a question, askable without running anything: why `command`
-// cannot be exec'd, or null when it can. A caller that knows a command is
-// unrunnable before it provisions anything (a land gate, D18) refuses there
-// instead of paying for a worktree first.
-export function shellGuardRefusal(command: string): string | null {
-  const refusal = shellOperatorRefusal(command);
-  return refusal === null ? null : `command ${refusal}`;
 }
 
 // The gates that run a command a plan names. `composition` is another node's

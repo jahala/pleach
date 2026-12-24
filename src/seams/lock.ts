@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { stat, unlink, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LockHeldError, type LockKind, NoRunError } from '../core/errors.ts';
 import type { LockHandle, LockSeam } from '../loop/deps.ts';
@@ -30,9 +30,9 @@ function landLockPath(repoRoot: string, source: string): string {
 }
 
 // ledger: D16 — the drain marker, beside the lock of the run it drains, so the
-// two are named by the same (repoRoot, source) and cannot drift apart. Nothing
-// reads the file's bytes: its presence IS the request, which is what makes the
-// scheduler's per-launch read a single cheap stat.
+// two are named by the same (repoRoot, source) and cannot drift apart. It holds
+// the pid of the run it is for: a run that died left its marker behind, and the
+// next run must not drain on it (D90).
 export function stopPath(repoRoot: string, source: string): string {
   return `${lockPath(repoRoot, source)}.stop`;
 }
@@ -56,11 +56,9 @@ export async function hasLiveHolder(repoRoot: string, source: string): Promise<b
 }
 
 // ledger: D16 — write the drain marker for a live run and answer whose it is.
-// The bytes are nothing; the file's presence is the whole request, which is what
-// lets the scheduler ask for it with a single stat per launch decision.
 export async function requestStop(repoRoot: string, source: string): Promise<number> {
   const pid = await liveHolder(repoRoot, source);
-  await writeFile(stopPath(repoRoot, source), '', 'utf8');
+  await writeFile(stopPath(repoRoot, source), String(pid), 'utf8');
   return pid;
 }
 
@@ -98,8 +96,8 @@ export function createLockSeam(): LockSeam {
 
     async stopRequested(repoRoot: string, source: string): Promise<boolean> {
       try {
-        await stat(stopPath(repoRoot, source));
-        return true;
+        const drained = await readFile(stopPath(repoRoot, source), 'utf8');
+        return Number(drained) === (await readPid(lockPath(repoRoot, source)));
       } catch (err) {
         // Absent is the answer "no drain". Anything else — an unreadable git
         // dir, a permission refusal — is not an answer, and a run must not

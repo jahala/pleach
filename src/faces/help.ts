@@ -89,7 +89,8 @@ Flags (run):
                           cross-provider audit). Rides claude (any mode) and codex
                           (bypassPermissions only); umbel gives an explicit mode precedence.
   --land                  After a fully-verified close, land the plan (see below); the run
-                          summary gains a "land" object. A red run never lands. The landing
+                          summary gains a "land" object, and has none when the landing is
+                          refused (exit 1). A red run never lands. The landing
                           flags below shape that landing exactly as they shape \`pleach land\`.
   --only a,b              Run only these named node ids and their unbuilt dependencies
                           (comma-separated); nothing else is scheduled. Closed dependencies

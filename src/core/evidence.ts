@@ -44,6 +44,17 @@ export function mergeEvidence(a: string | undefined, b: string | undefined): str
   return a ?? b;
 }
 
+// Why a retry is asked for. Each attempt is a fresh worker, so it also says what
+// this one starts from: a note sent to the previous attempt went with that
+// worker (D21). A resumed or a first attempt follows no failure, and is not told
+// of one (D94).
+export function retryEvidence(evidence: string): string {
+  return (
+    'The previous attempt failed; fix this and continue. This attempt starts from the prompt and ' +
+    `this evidence alone; notes sent to a previous attempt did not survive it.\n${evidence}`
+  );
+}
+
 // What the tree already holds, for the worker that just landed in it (D17).
 // The work is a worker's own, interrupted before any gate ran over it, and the
 // next one is about to continue inside it — so it is told where the tree came

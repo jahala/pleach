@@ -300,6 +300,28 @@ describe('pleach land — the map gate and the land lock, through the real CLI',
     180000,
   );
 
+  // ledger: D89 — the summary is the run's, whatever becomes of its landing.
+  test('run --land whose landing is refused still says what the run did', async () => {
+    await writeFile(planPath, JSON.stringify(TWO_NODE_PLAN));
+    const args = ['run', '--no-redact', planPath, '--repo-root', repo, '--land'];
+    const refused = await pleach([...args, '--land-gate', 'false'], repo);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('cannot land');
+    const summary = JSON.parse(refused.stdout) as Record<string, unknown>;
+    expect(summary.closed).toEqual(['settled', 'later']);
+    expect(summary).not.toHaveProperty('land');
+  }, 60000);
+
+  // ledger: D89 — what the plan alone can answer is asked before any work.
+  test('run --land refuses a sink the plan does not have before it builds anything', async () => {
+    await writeFile(planPath, JSON.stringify(TWO_NODE_PLAN));
+    const args = ['run', '--no-redact', planPath, '--repo-root', repo, '--journal', journal];
+    const refused = await pleach([...args, '--land', '--sinks', 'setled'], repo);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain('not in the plan: setled');
+    expect(await gitIn(repo, 'branch', '--list', 'node/*')).toBe('');
+  }, 60000);
+
   // ledger: D18 — a settled node lands while the run is still gating others.
   test('pleach land --sinks lands one verified node while another process holds the run lock', async () => {
     await writeFile(planPath, JSON.stringify(TWO_NODE_PLAN));

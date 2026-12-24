@@ -33,7 +33,12 @@ const SECRET_PATTERNS: readonly [RegExp, string][] = [
   [/AIza[0-9A-Za-z_-]{35}/, 'Google API key'],
   [/glpat-[A-Za-z0-9_-]{20}/, 'GitLab token'],
   [/npm_[A-Za-z0-9]{36}/, 'npm token'],
-  [/(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}/, 'Stripe secret key'],
+  // The one stamp that ends ordinary words: `task_test_…` is a name, not a key
+  // (D93). A letter that is part of an escaped line break does not count.
+  [
+    /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}/,
+    'Stripe secret key',
+  ],
   [/eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'signed JWT'],
   [
     /(?:api[_-]?key|secret|password)["']?\s*[:=]\s*["'][A-Za-z0-9+/]{32,}["']/i,
@@ -102,13 +107,17 @@ const DOCUMENTED_EXAMPLES: ReadonlySet<string> = new Set(
 
 // A run of the characters a credential is written in. The allowlist compares
 // the whole run, never a match inside it: a token that merely begins with an
-// example is not the example.
+// example is not the example. `NAME=` in front of it is an assignment without
+// quotes, and no part of the credential (D93).
 const CREDENTIAL_RUN = /[A-Za-z0-9+/=_-]+/g;
+const ASSIGNED_TO = /^[A-Za-z0-9_-]+=/;
 
 // The added line with every documented example blanked out, so each detector
 // still reads whatever else the line carries.
 function withoutDocumentedExamples(added: string): string {
-  return added.replace(CREDENTIAL_RUN, (run) => (DOCUMENTED_EXAMPLES.has(run) ? '' : run));
+  return added.replace(CREDENTIAL_RUN, (run) =>
+    DOCUMENTED_EXAMPLES.has(run.replace(ASSIGNED_TO, '')) ? '' : run,
+  );
 }
 
 const DELETION_PCT = 0.5;

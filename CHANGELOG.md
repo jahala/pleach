@@ -38,6 +38,11 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - Another plan's node of the same name is never resumed, re-audited or landed as this plan's, and `pleach land` merges the commit it checked (D86).
 - `pleach audit` judges the tree the build made, and refuses when the smoke or a dependency changed since (D87).
 - `pleach run --land` refuses a land gate that cannot run before it builds anything (D88).
+- `pleach run --land` prints the run's summary when the landing is refused, and refuses a sink the plan does not have before it builds anything (D89).
+- A `pleach stop` meant for a run that died no longer empties the next run (D90).
+- After `pleach audit`, the files under a node's plain name are never an earlier close's (D91), and a test-first node's record counts the test its first phase wrote (D92).
+- The secret scan lets through a vendor's documented example assigned without quotes, and names that only hold Stripe's prefix (D93).
+- A worker that resumes kept work is no longer told that it starts from nothing (D94).
 - A verified commit holds every file its gates judged, whatever the file is called. A name with a space, a quote or a non-ASCII letter used to be left out without a word (D60).
 - An audit script the builder rewrote is refused even when the builder committed the edit, made it in the red phase, or left it in a tree a later run resumed. The secrets and deletion checks read the same history (D61).
 - A ledger that throws no longer ends the run: the node fails, a published commit keeps its receipt, and the other nodes go on (D59).

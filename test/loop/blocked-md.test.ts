@@ -282,7 +282,7 @@ describe('a retry starts from the prompt alone (D21)', () => {
     const [first, retry] = buildPrompts(h, 'x');
     expect(first).toBe('build x');
     expect(retry).toStartWith(
-      'build x\n\n--- previous attempt failed; fix this and continue ---\n',
+      'build x\n\n--- where this attempt starts ---\nThe previous attempt failed; fix this',
     );
     expect(retry).toContain(FRESH_START);
     // Beside the failure's own evidence, never instead of it.
