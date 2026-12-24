@@ -24,7 +24,7 @@ export function landingWith(git: Git, worktrees: Worktrees): Landing {
         // Read before the first merge: what a land gate's `{base}` resolves to,
         // and the only moment it is knowable.
         const baseSha = await git.must(tree.path, 'rev-parse', 'HEAD');
-        await stack(git, tree.path, refs);
+        const sha = await stack(git, tree.path, refs);
         return {
           cwd: tree.path,
           baseSha,
@@ -32,7 +32,6 @@ export function landingWith(git: Git, worktrees: Worktrees): Landing {
           // Refused when the branch moved meanwhile, or when uncommitted changes
           // overlap; the checkout is then exactly as it was.
           async publish() {
-            const sha = await git.must(tree.path, 'rev-parse', 'HEAD');
             const ff = await git.run(repoRoot, 'merge', '--ff-only', sha);
             if (ff.exitCode !== 0) {
               throw new LandBlockedError(
@@ -53,7 +52,7 @@ export function landingWith(git: Git, worktrees: Worktrees): Landing {
 // Merge every sink that merges, so one refusal names every conflict (issue
 // #175). A conflict never lands: it is aborted, and pinned at the stack of the
 // clean ones for the next run to rebuild the whole group against.
-async function stack(git: Git, cwd: string, refs: readonly string[]): Promise<void> {
+async function stack(git: Git, cwd: string, refs: readonly string[]): Promise<string> {
   const conflicts: LandConflict[] = [];
   for (const ref of refs) {
     const known = await git.run(cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
@@ -70,7 +69,9 @@ async function stack(git: Git, cwd: string, refs: readonly string[]): Promise<vo
     if (files.length === 0) throw new LandMergeRefusedError(ref, merge.output);
     conflicts.push({ ref, files });
   }
-  if (conflicts.length > 0) {
-    throw new LandConflictError(conflicts, await git.must(cwd, 'rev-parse', 'HEAD'));
-  }
+  // What the gates are about to judge, and the only commit that may land: one a
+  // gate adds to the stack was judged by nothing (D67).
+  const sha = await git.must(cwd, 'rev-parse', 'HEAD');
+  if (conflicts.length > 0) throw new LandConflictError(conflicts, sha);
+  return sha;
 }

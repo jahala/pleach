@@ -75,7 +75,7 @@ export async function assertRedactionReady(deps: ConductorDeps, flags: Flags): P
 export function teardownOnSignal(): AbortSignal {
   const teardown = new AbortController();
   const onSignal = (sig: string) => {
-    process.stderr.write(`pleach: ${sig} — aborting run, tearing down\n`);
+    process.stderr.write(`pleach: ${sig} — halting, tearing down\n`);
     teardown.abort();
   };
   process.once('SIGINT', () => onSignal('SIGINT'));

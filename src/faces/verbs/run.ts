@@ -77,7 +77,7 @@ export async function verbRun(planPath: string, flags: Flags): Promise<number> {
   // --land: a fully-verified close lands in the same invocation; a red run
   // never lands (the summary alone says why).
   if (flags.land && code === 0) {
-    const land = await landPlan(currentPlan, deps, landOpts(flags));
+    const land = await landPlan(currentPlan, deps, landOpts(flags, signal));
     process.stdout.write(`${JSON.stringify({ ...summary, land })}\n`);
     return 0;
   }

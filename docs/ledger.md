@@ -723,6 +723,17 @@ checkpoint but have different lifetimes and trust domains.**
   a hook gates what the repository publishes, and nothing here is published. A merge that cannot be
   committed is an error. A landing's merges still run every hook. Test:
   `test/integration/isolate-hooks.test.ts`.
+- **D67 ⚠ [audit] A landing could not be halted, and could land what a gate wrote.** `pleach land` had
+  no teardown, so Ctrl-C left the gate, the stack and the land lock behind; `run --land` swallowed the
+  first Ctrl-C and landed all the same. A commit a gate made in the stack was published with it, judged
+  by nothing, and a red smoke's writes stayed for its own retry to read. **Fix:** the signal reaches
+  every command on the stack and is asked once more before the publish; `landStack` publishes the commit
+  it built and no later one; a red smoke's writes are rewound, as a node's have been since issue #131.
+  Tests: `test/loop/land-stack-gates.test.ts`, `test/integration/land.test.ts`.
+- **D68 ⚠ [audit] A flaky smoke hid every smoke after it.** When a landing's smoke went red and passed on
+  its retry, the gate ended there: the smokes listed after it never ran on the composition, and it landed.
+  **Fix:** each smoke has one retry of its own, and the pass goes on. Test:
+  `test/loop/land-stack-gates.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

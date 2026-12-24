@@ -404,8 +404,6 @@ describe('operator surfaces — the controls over kept work (D17)', () => {
 // loop's own constant. A gate that refuses in silence is a landing nobody can
 // explain; a flag documented nowhere is a landing nobody can shape.
 // ---------------------------------------------------------------------------
-const LAND_SRC = new URL('../../src/loop/land.ts', import.meta.url).pathname;
-
 // The rows D18 wrote: the refusal it added, and the start line it gave a new
 // field. Their fields are read from the source, never listed here.
 const LANDING_ROWS = ['land-start', 'land-gate-refused'];
@@ -414,8 +412,7 @@ const LANDING_ROWS = ['land-start', 'land-gate-refused'];
 const LANDING_CONTROLS = ['--sinks', '--land-gate'];
 
 /** Every field a `journal.append` literal really carries, as `event -> fields`. */
-function appendedFields(path: string): Map<string, Set<string>> {
-  const src = readFileSync(path, 'utf8');
+function appendedFields(src: string): Map<string, Set<string>> {
   const fields = new Map<string, Set<string>>();
   for (const [, body] of src.matchAll(/journal\.append\(\{([\s\S]*?)\}\)/g)) {
     const event = body.match(/event:\s*'([a-z0-9-]+)'/)?.[1];
@@ -437,7 +434,7 @@ function baseToken(): string {
 
 describe('journal doc — the landing rows (D18)', () => {
   const documented = documentedEvents(readFileSync(JOURNAL_DOC, 'utf8'));
-  const appended = appendedFields(LAND_SRC);
+  const appended = appendedFields(SOURCE);
 
   test('the landing appends are read, not vacuously empty', () => {
     expect(appended.size).toBeGreaterThan(8);
