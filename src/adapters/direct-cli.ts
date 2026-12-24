@@ -146,7 +146,11 @@ export function directCliRunner(opts: DirectCliOpts = {}): RunnerSeam {
           }
           // Teardown abort (D12): same interrupt path as timeout — the CLI
           // process IS the turn here, so killing it is the whole teardown.
-          const onAbort = () => handle.kill();
+          let aborted = false;
+          const onAbort = () => {
+            aborted = true;
+            handle.kill();
+          };
           const signal = waitOpts?.signal;
           if (signal?.aborted) onAbort();
           signal?.addEventListener('abort', onAbort, { once: true });
@@ -156,11 +160,10 @@ export function directCliRunner(opts: DirectCliOpts = {}): RunnerSeam {
           signal?.removeEventListener('abort', onAbort);
           inFlight = null;
 
-          const reason: WorkerResult['reason'] = timedOut
-            ? 'timeout'
-            : exitCode === 0
-              ? 'stop'
-              : 'dead';
+          // The run's own halt is not the provider dying (D85): read as `dead` it
+          // sent the node to a second provider and threw the tree away.
+          const ended: WorkerResult['reason'] = exitCode === 0 ? 'stop' : 'dead';
+          const reason = aborted ? 'aborted' : timedOut ? 'timeout' : ended;
 
           return {
             finalMessage,

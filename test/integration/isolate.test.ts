@@ -563,19 +563,19 @@ test('readBlocked reads BLOCKED.md at the tree root, and only there', async () =
   const tree = await mkdtemp(join(tmpdir(), 'pleach-blocked-'));
   try {
     const seam = createIsolateSeam(exec, tree);
-    expect(await seam.readBlocked(tree)).toBeNull();
+    expect(await seam.readBlocked({ cwd: tree, base: 'HEAD' })).toBeNull();
 
     await mkdir(join(tree, 'docs'), { recursive: true });
     await writeFile(join(tree, 'docs', 'BLOCKED.md'), 'a doc about blocking\n');
-    expect(await seam.readBlocked(tree)).toBeNull();
+    expect(await seam.readBlocked({ cwd: tree, base: 'HEAD' })).toBeNull();
 
     await mkdir(join(tree, 'BLOCKED.md'));
-    expect(await seam.readBlocked(tree)).toBeNull();
+    expect(await seam.readBlocked({ cwd: tree, base: 'HEAD' })).toBeNull();
     await rm(join(tree, 'BLOCKED.md'), { recursive: true });
 
     const text = '# Blocked\n\nStopped by: no sandbox credentials — naïve retry won’t help.\n';
     await writeFile(join(tree, 'BLOCKED.md'), text);
-    expect(await seam.readBlocked(tree)).toBe(text);
+    expect(await seam.readBlocked({ cwd: tree, base: 'HEAD' })).toBe(text);
   } finally {
     await rm(tree, { recursive: true, force: true });
   }

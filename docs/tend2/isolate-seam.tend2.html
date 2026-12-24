@@ -89,16 +89,16 @@ The git substrate [the conductor loop](conductor-loop.tend2.html) isolates, gate
 Every node builds in a disposable worktree off its verified dependencies. The scan that catches a conflict marker before it can reach a verified branch is a gate in [the conductor loop](conductor-loop.tend2.html); this seam is what gives that gate a tree to scan.
 
 ## Tests
-- [x] (code) Fan-out: two concurrent isolates off one ref succeed at independent paths (no 'already checked out' error). (inferred from test/integration/isolate.test.ts — real git repo) · test/integration/isolate.test.ts @780dea41c3ed2a · by cli
-- [x] (code) B3/C1 join-with-conflict: merging conflicting branches keeps markers in committed state; conflictFiles populated. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @56945dd1c3ed2a · by cli
-- [x] (code) Clean join: disjoint files merge cleanly; conflictFiles is empty; both files present. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @18850041c3ed2a · by cli
-- [x] (code) B1 missing non-first ref → IsolateCatastrophicError; no leftover worktree in repo. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @f0d3ba01c3ed2a · by cli
-- [x] (code) C1 scanMarkers: conflicted file detected after merge; empty array after resolution. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @6fa8a4f1c3ed2a · by cli
-- [x] (code) S1 scoped stage: only named files committed to branch; junk file excluded from commit. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @dbce3471c3ed2a · by cli
-- [x] (code) B2 commitBranch returns 40-char sha; allow-empty succeeds; refSha resolves to same sha. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @ad93efe1c3ed2a · by cli
-- [x] (code) dispose: worktree removed from git worktree list; second dispose is a no-op (no throw). (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @b4e30f71c3ed2a · by cli
-- [x] (code) C1 gate-must-fail-closed: scanMarkers on non-repo path throws IsolateCatastrophicError. (inferred from test/integration/isolate.test.ts lead-review) · test/integration/isolate.test.ts @1267a6a1c3ed2a · by cli
-- [x] (code) S1/C2 changedFiles: modified tracked + untracked-unignored listed; gitignored files excluded. (inferred from test/integration/isolate.test.ts lead changedFiles) · test/integration/isolate.test.ts @40c4bc71c3ed2a · by cli
+- [x] (code) Fan-out: two concurrent isolates off one ref succeed at independent paths (no 'already checked out' error). (inferred from test/integration/isolate.test.ts — real git repo) · test/integration/isolate.test.ts @780dea4a81d64d · by cli
+- [x] (code) B3/C1 join-with-conflict: merging conflicting branches keeps markers in committed state; conflictFiles populated. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @56945dda81d64d · by cli
+- [x] (code) Clean join: disjoint files merge cleanly; conflictFiles is empty; both files present. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @1885004a81d64d · by cli
+- [x] (code) B1 missing non-first ref → IsolateCatastrophicError; no leftover worktree in repo. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @f0d3ba0a81d64d · by cli
+- [x] (code) C1 scanMarkers: conflicted file detected after merge; empty array after resolution. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @6fa8a4fa81d64d · by cli
+- [x] (code) S1 scoped stage: only named files committed to branch; junk file excluded from commit. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @dbce347a81d64d · by cli
+- [x] (code) B2 commitBranch returns 40-char sha; allow-empty succeeds; refSha resolves to same sha. (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @ad93efea81d64d · by cli
+- [x] (code) dispose: worktree removed from git worktree list; second dispose is a no-op (no throw). (inferred from test/integration/isolate.test.ts — real git) · test/integration/isolate.test.ts @b4e30f7a81d64d · by cli
+- [x] (code) C1 gate-must-fail-closed: scanMarkers on non-repo path throws IsolateCatastrophicError. (inferred from test/integration/isolate.test.ts lead-review) · test/integration/isolate.test.ts @1267a6aa81d64d · by cli
+- [x] (code) S1/C2 changedFiles: modified tracked + untracked-unignored listed; gitignored files excluded. (inferred from test/integration/isolate.test.ts lead changedFiles) · test/integration/isolate.test.ts @40c4bc7a81d64d · by cli
 
 - [x] (code) `resolveGitDir` returns an absolute git dir for a relative repo root, for a plain clone and for a linked worktree alike — under `--repo-root .` on a plain clone the relative `.git` reached the isolate seam, whose `git -C <path>` with `cwd: <path>` resolved it twice and failed with ENOTDIR after the first worker stopped (D22, jahala/pleach#102) · test/unit/gitdir.test.ts @4f8ef0f · by cli
 

@@ -283,10 +283,12 @@ export async function writeReceiptOrJournal(
 // inspect what the agent actually wrote instead of debugging from a 2000-char
 // output tail. A snapshot runs no hook (D21): the repository's hooks gate what
 // it publishes, never what pleach keeps. Best-effort: a quarantine failure
-// journals and never masks the real verdict. An unchanged tree quarantines
-// nothing, unless the caller says otherwise: a re-adjudication (D17) judges a
-// tree it did not write, and its refusal is a fact about that tree that must
-// reach a commit of its own — no terminal verdict without an artifact (D11).
+// journals and never masks the real verdict. An untouched tree
+// quarantines nothing, and one is untouched only when it is clean AND still at
+// its base: a sealed red phase, or a commit of the worker's own, is work too
+// (D82).
+// Once an auditor has been in the tree, the index is what the gates judged and
+// anything beside it is somebody's droppings, so the index alone is kept (D81).
 // Returns the quarantine refs when a snapshot landed, undefined otherwise — the
 // caller writes the receipt either way.
 export async function quarantineTree(
@@ -295,12 +297,12 @@ export async function quarantineTree(
   node: Node,
   iso: Isolation,
   receipt: Receipt,
-  opts: { allowEmpty?: boolean } = {},
+  { audited }: { audited: boolean },
 ): Promise<Receipt['refs']> {
   try {
-    const changed = await deps.isolate.changedFiles(iso.cwd);
-    if (changed.length === 0 && opts.allowEmpty !== true) return undefined;
-    if (changed.length > 0) await deps.isolate.stage(iso.cwd, changed);
+    const beside = audited ? [] : await deps.isolate.changedFiles(iso.cwd);
+    if (beside.length > 0) await deps.isolate.stage(iso.cwd, beside);
+    if ((await deps.isolate.changedSince(iso.cwd, iso.base)).length === 0) return undefined;
     // #12: the quarantine branch may be checked out in a human's worktree
     // (the owner inspecting the last failure). A busy-branch refusal falls
     // back to a suffixed ref — evidence must never evaporate over ref

@@ -114,7 +114,7 @@ async function runUnderLock(
   // Defensive copy (M3) — never mutate what the seam returned.
   const closed: ClosedSet = new Map(await deps.ledger.readClosed(plan.source));
   const { rebuilds, lines } = await reopen(plan, deps, opts.repoRoot, closed);
-  seedClosure(plan, closed);
+  const implied = seedClosure(plan, closed);
   // Before this run closes anything: what it stands on and will not run.
   const verifiedBefore = new Set(closed.keys());
 
@@ -147,7 +147,7 @@ async function runUnderLock(
   // must resolve to a commit now, else halt honestly.
   const pending = plan.nodes.filter((n) => !closed.has(n.id) && inScope(n.id));
   const closedNeeds = pending.flatMap((n) => n.needs).filter((d) => closed.has(d));
-  const baseRefs = await resolveBases(deps, opts.repoRoot, closedNeeds, closed);
+  const baseRefs = await resolveBases(deps, opts.repoRoot, closedNeeds, closed, implied);
 
   const plans = new PlanInForce(plan, deps.journal, opts);
   const ended = new Map<string, Exclude<Settled['as'], 'closed'>>();
@@ -337,7 +337,7 @@ async function runFrom(
 ): Promise<{ result: RunNodeResult } & Pick<Close, 'base' | 'durationMs' | 'spawned'>> {
   const fresh = opts.fresh === true;
   const resumed =
-    rebuild === undefined && !fresh ? await resumeFrom(node, deps, opts.repoRoot) : undefined;
+    rebuild === undefined && !fresh ? await resumeFrom(plan, node, deps, opts.repoRoot) : undefined;
   const rebuilt =
     rebuild === undefined
       ? undefined

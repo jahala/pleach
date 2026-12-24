@@ -140,6 +140,15 @@ describe('narrateEvent (W1 narration floor)', () => {
     expect(line).toContain('1');
   });
 
+  // ledger: D85 — a halted node was in no bucket the line named, so a halted run
+  // ended "0 failed · 0 skipped · 0 blocked" and exited 1.
+  test('run-end counts the halted nodes and the ones the ledger declined', () => {
+    const none = { closed: [], failed: [], skipped: [], blocked: [], alreadyVerified: [] };
+    const line = narrateEvent({ event: 'run-end', ...none, aborted: ['a'], partial: ['b', 'c'] });
+    expect(line).toContain('1 aborted');
+    expect(line).toContain('2 not closed by the ledger');
+  });
+
   test('diagnostic noise stays out of the narration', () => {
     expect(narrateEvent({ event: 'dispose-failed', node: 'x', detail: 'boom' })).toBeNull();
     expect(narrateEvent({ event: 'unknown-future-event' })).toBeNull();

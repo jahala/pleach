@@ -19,9 +19,10 @@ import {
   quarantineTree,
   writeReceiptOrJournal,
 } from './closing.ts';
+import { collectDelivery } from './collect.ts';
 import type { ConductorDeps, IsolateStart, Isolation } from './deps.ts';
 import { execGateWithRetry, haltedMidCommand, SCAN_EXIT } from './gates.ts';
-import { isolateStart } from './node-start.ts';
+import { isolateStart, ROOT_BASE_REF } from './node-start.ts';
 import { patchRefs } from './receipt-patch.ts';
 import { DEFAULT_TIMEOUT_MS } from './run-plan.ts';
 import { hiringFor } from './sessions.ts';
@@ -105,7 +106,7 @@ async function auditUnderLock(
   deps: ConductorDeps,
   opts: AuditNodeOpts,
 ): Promise<AuditNodeResult> {
-  const seed = await seedFrom(node, deps, opts.repoRoot);
+  const seed = await seedFrom(plan, node, deps, opts.repoRoot);
   const start = await auditStart(plan, node, deps, opts.repoRoot, seed.sha);
   const timeoutMs = node.policy.timeoutMs ?? opts.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
 
@@ -129,6 +130,8 @@ async function auditUnderLock(
   // refusal, a throw from the auditor's own seam — goes through one dispose,
   // after the close has finished with the tree (#74).
   try {
+    // What the build delivered, staged before setup or an auditor writes here.
+    await deps.isolate.stage(iso.cwd, await collectDelivery(deps, node, iso.cwd, []));
     const hiring = hiringFor(deps, { source: plan.source, node: node.id });
     const outcome = await adjudicate(node, iso, hiring, opts, timeoutMs);
     // What the tree being judged got through of a phased work list (D13), as the
@@ -249,8 +252,9 @@ async function publishClose(
   await journalVerdict(close, outcome, close.base);
 
   const receipt = mintReceipt(factsOf(close, outcome));
-  // Nothing is staged: what this close publishes is the tree the build handed
-  // over, judged and now verified — never the auditor's own droppings.
+  // The index holds the tree the build handed over, judged and now verified, and
+  // never the auditor's own droppings. The commit runs the repository's hooks
+  // over it, as the build's own would have.
   const commit = await commitVerified(close, iso, receipt, 're-audited');
   if (commit.kind === 'refused') {
     // Nothing was published, so nothing pins this receipt and none is written
@@ -305,7 +309,7 @@ async function quarantineClose(
   const { deps, node, plan } = close;
   await journalVerdict(close, outcome, close.base);
   const receipt = mintReceipt(factsOf(close, outcome));
-  const refs = await quarantineTree(deps, plan, node, iso, receipt, { allowEmpty: true });
+  const refs = await quarantineTree(deps, plan, node, iso, receipt, { audited: true });
   await writeReceiptOrJournal(deps, node.id, {
     ...receipt,
     ...(refs !== undefined ? { refs } : {}),
@@ -319,6 +323,7 @@ async function quarantineClose(
 // here is a fact about that close, read before anything is spawned or written:
 // a re-audit changes no state until the auditor has spoken.
 async function seedFrom(
+  plan: Plan,
   node: Node,
   deps: ConductorDeps,
   repoRoot: string,
@@ -330,10 +335,25 @@ async function seedFrom(
       'no close receipt on file — nothing says its build was green',
     );
   }
+  // Receipts and quarantines are filed by node id, and two plans may share one.
+  if (receipt.facts.source !== plan.source) {
+    throw new AuditRefusedError(
+      node.id,
+      `its latest close belongs to another plan (${receipt.facts.source})`,
+    );
+  }
   if (receipt.derived !== 'quarantined') {
     throw new AuditRefusedError(
       node.id,
       `its latest close derived '${receipt.derived}' — only a quarantine is left to re-adjudicate`,
+    );
+  }
+  // The close this makes records the plan's acceptance, and a re-audit runs no
+  // smoke: a changed one would be recorded as passed by work it never judged.
+  if (receipt.facts.acceptance.smoke !== node.accept.smoke) {
+    throw new AuditRefusedError(
+      node.id,
+      "the plan's smoke changed since its build — re-run the node, so the new one judges it",
     );
   }
   // The build must have been green: a re-audit adjudicates work, it never
@@ -402,10 +422,11 @@ async function seedFrom(
   return { branch, sha, ...(redSealedAt !== undefined ? { redSealedAt } : {}) };
 }
 
-// Where a run would start this node's tree, with the quarantined tree on top.
-// Dependencies resolve through the same B1/C5 chain, so a re-audit stands on
-// the same verified work the build stood on — and refuses, as a run does, when
-// one of them no longer resolves.
+// The verified work the build stood on, with the quarantined tree on top, and
+// nothing newer: no smoke runs here, so a dependency or a branch tip that moved
+// since would be published under a check that never saw it (D87). Dependencies
+// resolve through the same B1/C5 chain as a run's, and one that no longer
+// resolves refuses as it does there.
 async function auditStart(
   plan: Plan,
   node: Node,
@@ -414,7 +435,22 @@ async function auditStart(
   quarantineSha: string,
 ): Promise<IsolateStart> {
   const closed: ClosedSet = new Map(await deps.ledger.readClosed(plan.source));
-  seedClosure(plan, closed);
-  const refs = await resolveBases(deps, repoRoot, node.needs, closed);
-  return isolateStart(node, refs, quarantineSha);
+  const implied = seedClosure(plan, closed);
+  const refs = await resolveBases(deps, repoRoot, node.needs, closed, implied);
+  for (const [need, ref] of refs) {
+    if (await deps.isolate.isAncestor(repoRoot, ref, quarantineSha)) continue;
+    throw new AuditRefusedError(
+      node.id,
+      `'${need}' was verified again since this node was built on it — re-run the node`,
+    );
+  }
+  if (node.needs.length > 0) return isolateStart(node, refs, quarantineSha);
+  const base = await deps.isolate.mergeBase(repoRoot, ROOT_BASE_REF, quarantineSha);
+  if (base === null) {
+    throw new AuditRefusedError(
+      node.id,
+      'the kept tree shares no history with this branch — re-run the node',
+    );
+  }
+  return { base: [base], work: quarantineSha };
 }

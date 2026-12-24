@@ -17,7 +17,10 @@ async function land(
   root: string,
   refs: readonly string[],
 ): Promise<{ branch: string; sha: string }> {
-  const stack = await seam.landStack(root, refs);
+  const stack = await seam.landStack(
+    root,
+    refs.map((ref) => ({ ref, sha: ref })),
+  );
   try {
     return await stack.publish();
   } finally {
@@ -94,7 +97,9 @@ describe('isolate seam — land', () => {
   test('what lands is the stack that was built, not a commit a gate added to it', async () => {
     await resolveDefault();
     const sha = await nodeBranch('node/one', 'one.txt', 'one\n');
-    const stack = await createIsolateSeam(exec, repo).landStack(repo, ['node/one']);
+    const stack = await createIsolateSeam(exec, repo).landStack(repo, [
+      { ref: 'node/one', sha: 'node/one' },
+    ]);
     try {
       // What a refusal pins, so it is the commit the gates judged too (D77).
       expect(stack.sha).toBe(sha);

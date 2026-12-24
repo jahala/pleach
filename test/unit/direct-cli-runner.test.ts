@@ -162,6 +162,24 @@ describe('directCliRunner — injected-fake unit tests', () => {
     expect(result.finalMessage).toBe('partial output before the hang');
   });
 
+  // ledger: D85 — the run's own halt read as the provider dying, so the node went
+  // to a second provider and its tree was thrown away.
+  test('a halted run ends the wait as aborted, never dead', async () => {
+    const halt = new AbortController();
+    let end = (_code: number) => {};
+    const exited = new Promise<number>((resolve) => {
+      end = resolve;
+    });
+    const runner = directCliRunner({
+      spawn: () => ({ stdout: exited.then(() => ''), exited, kill: () => end(143) }),
+    });
+    const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
+    await worker.send('do it');
+    const waiting = worker.wait({ signal: halt.signal });
+    halt.abort();
+    expect((await waiting).reason).toBe('aborted');
+  });
+
   test('kill() aborts an in-flight invocation', async () => {
     let killed = false;
     let resolveStdout: (s: string) => void = () => {};

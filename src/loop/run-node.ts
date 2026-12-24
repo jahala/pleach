@@ -290,7 +290,7 @@ async function stageDelivery(
     return retryOrFail(attempt, markerEvidence(markers), { ran: 'marker', exitCode: SCAN_EXIT });
   }
 
-  const files = await collectDelivery(deps, node, iso.cwd, result);
+  const files = await collectDelivery(deps, node, iso.cwd, result.filesTouched);
   await deps.isolate.stage(iso.cwd, files);
   // The receipt counts what the index holds (D19): a path the worker named but
   // never changed was handed to staging and staged nothing.

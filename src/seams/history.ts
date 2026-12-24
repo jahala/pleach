@@ -54,6 +54,10 @@ export function historyWith(git: Git): History {
       return r.exitCode === 0;
     },
 
+    async mergeBase(cwd, a, b) {
+      return (await asked(cwd, 'merge-base', a, b))?.trim() ?? null;
+    },
+
     async commitPatchId(cwd, ref) {
       const only = ['-1', '-p', '--format=%H', ...PLAIN_DIFF];
       const patch = await asked(cwd, 'log', ...only, `${ref}^{commit}`);

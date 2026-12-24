@@ -398,4 +398,14 @@ describe('pleach land — the map gate and the land lock, through the real CLI',
     // never discards work.
     expect(await gitIn(repo, 'rev-parse', '--verify', 'node/later')).toMatch(/^[0-9a-f]{40}$/);
   }, 120000);
+
+  // ledger: D88
+  test('run --land refuses a gate that cannot run before it builds anything', async () => {
+    await writeFile(planPath, JSON.stringify(TWO_NODE_PLAN));
+    const args = ['--no-redact', planPath, '--repo-root', repo, '--journal', journal];
+    const out = await pleach(['run', ...args, '--land', '--land-gate', 'true && true'], repo);
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain("land gate 'true && true' cannot be run");
+    expect(await gitIn(repo, 'branch', '--list', 'node/*')).toBe('');
+  }, 120000);
 });

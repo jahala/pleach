@@ -169,6 +169,7 @@ export function narrateEvent(e: Record<string, unknown>): string | null {
       const base =
         `pleach: run complete — ${len(e.closed)} closed · ${len(e.failed)} failed · ` +
         `${len(e.skipped)} skipped · ${len(e.blocked)} blocked · ` +
+        `${len(e.aborted)} aborted · ${len(e.partial)} not closed by the ledger · ` +
         `${len(e.alreadyVerified)} already verified`;
       const warning = runEndLocalOnlyWarning(e.localOnly);
       return warning === null ? base : `${base}\n${warning}`;

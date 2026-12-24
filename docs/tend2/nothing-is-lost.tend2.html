@@ -38,6 +38,7 @@ Resuming from a quarantine is the one with rules. A quarantined tree was never g
 - [x] (code) `pleach audit` refuses a further re-audit with an unchanged audit command, saying what would allow it, and re-adjudicates once the plan's command has changed · test/loop/reaudit-changed-command.test.ts @1676a6b · by cli
 - [x] (code) A stop whose `umbel read` failed journals `handback-read-failed` and keeps a handback naming the exit code; an empty final message keeps a note saying so; a close with no worker stop keeps none and clears the node's current handback · test/loop/handback-kept.test.ts @906ba70 · by cli
 - [x] (code) A red/impl/green node keeps each phase's closing message under its own heading, a node resumed after its red seal keeps impl and green, and a prompt node's handback is unchanged · test/loop/phase-handback.test.ts @04ebd0a7a42479 · by cli
+- [x] (code) Kept work picked up again is judged in full and only by the plan it belongs to: a re-run, a re-audit and a landing publish nothing a hook refused, no other plan's tree, and nothing the smoke never saw · test/integration/kept-work-is-judged.test.ts @80a52b8d16d6d2 · by cli
 ## Needs #teardown-keeps-work #gate-artifacts #conductor-loop
 
 ## For #operator
@@ -55,5 +56,6 @@ Resuming from a quarantine is the one with rules. A quarantined tree was never g
 - 2026-10-22 D38 (#152) and D39 (#154), built by DeepSeek V4 Pro workers through umbel, test first; each new test proven red on master's code by the lead. #154's only change in review: a type cast replaced by optional chaining.
 - 2026-10-22 D42 (#109), built by a DeepSeek V4 Pro worker through umbel, test first, proven red on master by the lead. The worker replaced the test that also held "a close that keeps nothing clears the node's current handback"; the lead restored that rule with a dead-attempt test and saw it go red with the rule broken. Not done: reading the transcript when umbel's Stop fires early (jahala/umbel#86) stays umbel's to fix.
 - 2026-10-26 D53 (#125), built by a DeepSeek V4 Pro worker, proven red on master by the lead; its edits to two existing tests make their assertions exact, not looser.
+- 2026-12-24 D81 to D88, found by three models asked to judge twelve old changes (#173) and reproduced on master first. The root of most: a quarantine is a commit no hook saw, and it came back committed. Rejected: running the smoke again in `pleach audit`, which would also have ended D39's rule against asking the same question twice; the re-audit stands on the build's own base instead. Rejected: uncommitting all of the kept history, which would have dropped the red seal and a rebuild's stack.
 </script>
 <script src="./loop.js"></script>

@@ -1,4 +1,4 @@
-import { CommitAlteredError, IsolateCatastrophicError } from '../core/errors.ts';
+import { CommitAlteredError } from '../core/errors.ts';
 import type { Commits } from '../loop/deps.ts';
 import { type Git, gitFailed, NO_HOOKS } from './git.ts';
 import type { Worktrees } from './worktrees.ts';
@@ -18,11 +18,14 @@ export function commitsWith(git: Git, worktrees: Worktrees): Commits {
     const committed = await git.must(cwd, 'rev-parse', 'HEAD^{tree}');
     if (committed !== judged) {
       const changed = await git.must(cwd, 'diff-tree', '-r', '--name-status', judged, committed);
-      await git.must(cwd, ...NO_HOOKS, 'update-ref', '--no-deref', 'HEAD', parent);
+      await backTo(cwd, parent);
       throw new CommitAlteredError(changed);
     }
     return git.must(cwd, 'rev-parse', 'HEAD');
   }
+
+  const backTo = (cwd: string, parent: string) =>
+    git.must(cwd, ...NO_HOOKS, 'update-ref', '--no-deref', 'HEAD', parent);
 
   // The phase seal (D13): a commit on the worktree's detached HEAD. No branch
   // move — `node/<id>` is published at settle only, so the close commits on top
@@ -39,31 +42,28 @@ export function commitsWith(git: Git, worktrees: Worktrees): Commits {
   ): Promise<{ sha: string }> {
     // --allow-empty because a verified command-node may legitimately change nothing
     // (ledger B2 — loop calls this BEFORE emitVerdict)
+    const parent = await git.must(cwd, 'rev-parse', 'HEAD');
     const sha = await commitJudged(cwd, '--allow-empty', '-m', message);
-    await git.must(cwd, 'branch', '-f', branch, sha);
+    try {
+      await worktrees.moveBranch(cwd, branch, sha);
+    } catch (err) {
+      // Not published, so not committed either: the work is uncommitted again,
+      // where the quarantine looks for it (D82).
+      await backTo(cwd, parent);
+      throw err;
+    }
     return { sha };
   }
 
   // The quarantine (D21): what is staged, kept on `branch` by plumbing alone.
   // A repository's hooks gate what it publishes, never whether pleach keeps the
-  // evidence of what failed. write-tree and commit-tree run no hook;
-  // update-ref runs reference-transaction, which can abort it, so it runs with
-  // the hooks path pointed at nothing. The detached HEAD stays where it is.
+  // evidence of what failed. write-tree and commit-tree run no hook; moving the
+  // branch runs reference-transaction, which can abort it, so that runs with the
+  // hooks path pointed at nothing. The detached HEAD stays where it is.
   async function snapshot(cwd: string, branch: string, message: string): Promise<{ sha: string }> {
-    // update-ref moves a branch another worktree has checked out; `git branch
-    // -f` refuses that and so must this — the owner's HEAD would jump to a tree
-    // their index and files do not hold (#12). Same words as git's refusal, so
-    // the caller's busy-branch fallback reads both alike.
-    const holder = await worktrees.holderOf(cwd, branch);
-    if (holder !== null) {
-      throw new IsolateCatastrophicError(
-        branch,
-        `cannot force update the branch '${branch}' used by worktree at '${holder}'`,
-      );
-    }
     const tree = await git.must(cwd, 'write-tree');
     const sha = await git.must(cwd, 'commit-tree', tree, '-p', 'HEAD', '-m', message);
-    await git.must(cwd, ...NO_HOOKS, 'update-ref', `refs/heads/${branch}`, sha);
+    await worktrees.moveBranch(cwd, branch, sha, NO_HOOKS);
     return { sha };
   }
 

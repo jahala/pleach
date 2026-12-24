@@ -9,8 +9,11 @@ export type ClosedSet = Map<string, string | null>;
 
 // Every transitive ancestor (via needs) of a closed node is also closed — a
 // closed integration node contains its steps' work, so its steps need not run.
-// Exported for loop/land.ts, which applies the same closure before landing.
-export function seedClosure(plan: Plan, closed: Map<string, string | null>): void {
+// Answers with the ids it added, each with the closed node that vouches for it.
+export type Implied = ReadonlyMap<string, string>;
+
+export function seedClosure(plan: Plan, closed: ClosedSet): Implied {
+  const implied = new Map<string, string>();
   const byId = new Map<string, Node>(plan.nodes.map((n) => [n.id, n]));
   const queue = [...closed.keys()];
   while (queue.length > 0) {
@@ -20,10 +23,12 @@ export function seedClosure(plan: Plan, closed: Map<string, string | null>): voi
     for (const dep of node.needs) {
       if (!closed.has(dep)) {
         closed.set(dep, null); // seeded — contained in the descendant's commit
+        implied.set(dep, implied.get(id) ?? id);
         queue.push(dep);
       }
     }
   }
+  return implied;
 }
 
 // Resolve a closed id to a usable baseRef: node/<id> branch if present and
@@ -31,16 +36,26 @@ export function seedClosure(plan: Plan, closed: Map<string, string | null>): voi
 // (→ rebuild required). If the branch exists but points to a different SHA
 // than what the conductor recorded, the ref was force-moved (worker attack or
 // external push) — throw RebuildRequiredError immediately (C5 verify-before-use).
-// Exported for loop/land.ts — landing resolves sinks through the same chain.
+//
+// The ledger never named an implied node, so nothing but the closed node that
+// vouches for it says its branch is verified. A branch that node's commit does
+// not contain is other work under the same name (D86), and is not usable.
 export async function resolveBaseRef(
   deps: ConductorDeps,
   repoRoot: string,
   id: string,
-  recordedSha: string | null,
-): Promise<string | null> {
+  closed: ClosedSet,
+  implied: Implied,
+): Promise<{ ref: string; sha: string } | null> {
+  const recordedSha = closed.get(id) ?? null;
   const branch = `node/${id}`;
   const branchSha = await deps.isolate.refSha(repoRoot, branch);
   if (branchSha !== null) {
+    const voucher = implied.get(id);
+    if (voucher !== undefined) {
+      const held = closed.get(voucher) ?? `node/${voucher}`;
+      if (!(await deps.isolate.isAncestor(repoRoot, branchSha, held))) return null;
+    }
     if (recordedSha !== null && branchSha !== recordedSha) {
       await deps.journal.append({
         event: 'sha-mismatch',
@@ -50,10 +65,10 @@ export async function resolveBaseRef(
       });
       throw new RebuildRequiredError(id);
     }
-    return branch;
+    return { ref: branch, sha: branchSha };
   }
   if (recordedSha !== null && (await deps.isolate.refSha(repoRoot, recordedSha)) !== null) {
-    return recordedSha;
+    return { ref: recordedSha, sha: recordedSha };
   }
   return null;
 }
@@ -65,16 +80,17 @@ export async function resolveBases(
   repoRoot: string,
   ids: Iterable<string>,
   closed: ClosedSet,
+  implied: Implied,
 ): Promise<Map<string, string>> {
   const refs = new Map<string, string>();
   for (const id of ids) {
     if (refs.has(id)) continue;
-    const ref = await resolveBaseRef(deps, repoRoot, id, closed.get(id) ?? null);
-    if (ref === null) {
+    const resolved = await resolveBaseRef(deps, repoRoot, id, closed, implied);
+    if (resolved === null) {
       await deps.journal.append({ event: 'rebuild-required', node: id });
       throw new RebuildRequiredError(id);
     }
-    refs.set(id, ref);
+    refs.set(id, resolved.ref);
   }
   return refs;
 }

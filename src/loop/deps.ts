@@ -33,6 +33,8 @@ export type ExecFn = (
 // out and the rest are merged onto it. `work` is the node's own earlier work
 // (a quarantined tree it resumes, or the branch it rebuilds), merged last, so
 // the line between what the node was given and what its builders did is kept.
+// Work a quarantine snapshot kept comes back uncommitted: no gate and no hook has
+// passed it, so each of them must find it in the diff it reads (D81).
 export interface IsolateStart {
   base: readonly string[];
   work?: string;
@@ -52,6 +54,14 @@ export interface Isolation {
 // What a gate that asks "what did the builder change" is given: the tree, and
 // the verified commit it was made from.
 export type JudgedTree = Pick<Isolation, 'cwd' | 'base'>;
+
+// What a landing merges: the commit that was checked, and the name people know it
+// by. A branch can move between the check and the merge while a run is live
+// (D86), so the name is never what is merged.
+export interface LandRef {
+  ref: string;
+  sha: string;
+}
 
 // A built-but-unpublished land stack: every sink merged in a throwaway
 // worktree at the target branch's tip. The loop gates in `cwd`, then either
@@ -123,8 +133,9 @@ export interface WorkingTree {
   // The text of BLOCKED.md at the worktree root, or null when there is no such
   // file (D21). The work order tells a worker to write it when the plan cannot
   // be finished here; the loop reads it as the attempt's verdict. Only the
-  // root counts — a BLOCKED.md elsewhere is ordinary work.
-  readBlocked(cwd: string): Promise<string | null>;
+  // root counts — a BLOCKED.md elsewhere is ordinary work — and only a file the
+  // base commit does not already hold as it is.
+  readBlocked(tree: JudgedTree): Promise<string | null>;
 }
 
 // A whole tree written down, so what changed it can be named and undone.
@@ -195,6 +206,8 @@ export interface History {
   // an ancestor, including when the ancestor commit no longer resolves — a
   // moved branch is not to be trusted either way.
   isAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean>;
+  // The newest commit both histories hold; null when they share none.
+  mergeBase(cwd: string, a: string, b: string): Promise<string | null>;
   // The stable patch-id of commit `ref` (`git patch-id --stable` over its diff
   // against its parent); null when the ref doesn't resolve or introduces no
   // diff (a merge, or an empty commit). The settle path records it beside
@@ -229,7 +242,7 @@ export interface Landing {
   // Staged landing: build the sink-merge stack in a throwaway worktree,
   // hand the loop its cwd for the land gate, publish only on explicit call
   // (ff-only, the sole touch on the checkout).
-  landStack(repoRoot: string, refs: readonly string[]): Promise<LandStack>;
+  landStack(repoRoot: string, refs: readonly LandRef[]): Promise<LandStack>;
 }
 
 // The repository as the loop sees it. A step that needs one part of it asks for

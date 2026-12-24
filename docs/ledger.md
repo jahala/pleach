@@ -814,6 +814,50 @@ checkpoint but have different lifetimes and trust domains.**
   appears with its pid already in it, and a dead one is replaced under a guard, so one taker wins. Test:
   `test/integration/pid-file.test.ts`, six processes racing for one dead holder.
 
+D81 to D88 were found on 2026-12-24 by asking three models to judge twelve old node changes that had passed
+every gate (jahala/pleach#173). Each was reproduced on master before it was fixed.
+
+- **D81 ⚠ [review] Kept work was published without the checks that had refused it.** A quarantine is a commit
+  made past the repository's hooks. The next attempt, and `pleach audit`, started with it already
+  committed, so everything that reads the staged diff saw nothing of it: content a pre-commit hook had
+  refused was on `node/<id>` one run later. Scratch files were published the same way, finished work failed
+  as "changed nothing", and an attempt that edited nothing lost its claim to the tree. **Fix:** the seam hands
+  a snapshot back uncommitted, on the commit it was made from. A red seal stays a commit; hooks ran on it.
+  Once an auditor has been in a tree, only what the gates judged is kept. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D82 ⚠ [review] Work that had been committed was thrown away.** The quarantine looked for uncommitted files
+  alone, so a commit whose branch could not move, and a sealed red phase halted before the next edit, left
+  nothing. A tree kept under a suffixed name was never resumed. A quarantine branch that somebody was rebasing
+  was moved under them, because `git worktree list` does not show it. **Fix:** kept is everything since the
+  base; a failed publish uncommits; the receipt names the branch; `git branch -f` moves it, and refuses by
+  itself. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D83 ⚠ [review] One BLOCKED.md blocked a node forever.** It was kept with the tree, and the next attempt read
+  it as its own. **Fix:** it does not come back with kept work, and one the base commit holds is not an answer. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D84 ◦ [review] A handback was missing or was not one.** When a phase's gate failed, the message before it
+  was lost. A command node's output was kept as a worker's message. **Fix:** each phase's message is noted as
+  the phase ends, and a node with no worker keeps none. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D85 ◦ [review] A halted `direct-cli` worker read as a dead provider.** The node went to the fallback
+  provider and its tree was thrown away. The run's last line also left halted nodes out. **Fix:** a wait the
+  run ended is `aborted`, and the line counts them. Tests: `test/unit/direct-cli-runner.test.ts`,
+  `test/unit/narrate.test.ts`.
+- **D86 ⚠ [review] Work was taken by its name.** Receipts and branches are filed by node id. A run resumed, and
+  `pleach audit` published, another plan's tree of the same name; `land --sinks` landed an unverified branch
+  because a node that depends on it was closed; a landing merged wherever a branch pointed at merge time; and
+  it landed a close whose audit had changed since. **Fix:** the plan is compared before a tree is used, a
+  close that is only implied must be contained in the one that implies it, a landing merges the commit it
+  checked, and it reopens what a run would reopen. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D87 ⚠ [review] A re-audit closed work its smoke had never judged.** It merged newer dependencies and a newer
+  branch tip into the kept tree, and recorded the plan's current smoke as passed. No smoke runs there.
+  **Fix:** it judges the tree the build made and nothing newer, and refuses when a dependency was verified
+  again or the smoke changed. Test:
+  `test/integration/kept-work-is-judged.test.ts`.
+- **D88 ◦ [review] `run --land` learned of a land gate that cannot run after building the whole plan.** **Fix:**
+  asked first. Test: `test/e2e/land-honestly.test.ts`.
+
 ### Verified-sound (attacks refuted — do not relitigate)
 
 `--detach` fan-out (two detached worktrees at one commit are legal); the closed-add-then-dispose-inside-

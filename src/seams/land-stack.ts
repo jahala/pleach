@@ -5,7 +5,7 @@ import {
   LandConflictError,
   LandMergeRefusedError,
 } from '../core/errors.ts';
-import type { Landing, LandStack } from '../loop/deps.ts';
+import type { Landing, LandRef, LandStack } from '../loop/deps.ts';
 import type { Git } from './git.ts';
 import { unmergedPaths, type Worktrees } from './worktrees.ts';
 
@@ -53,14 +53,14 @@ export function landingWith(git: Git, worktrees: Worktrees): Landing {
 // Merge every sink that merges, so one refusal names every conflict (issue
 // #175). A conflict never lands: it is aborted, and pinned at the stack of the
 // clean ones for the next run to rebuild the whole group against.
-async function stack(git: Git, cwd: string, refs: readonly string[]): Promise<string> {
+async function stack(git: Git, cwd: string, refs: readonly LandRef[]): Promise<string> {
   const conflicts: LandConflict[] = [];
-  for (const ref of refs) {
-    const known = await git.run(cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  for (const { ref, sha } of refs) {
+    const known = await git.run(cwd, 'rev-parse', '--verify', '--quiet', `${sha}^{commit}`);
     if (known.exitCode !== 0) {
       throw new IsolateCatastrophicError(ref, 'ref does not point to a commit');
     }
-    const merge = await git.run(cwd, 'merge', '-m', `pleach: land ${ref}`, ref);
+    const merge = await git.run(cwd, 'merge', '-m', `pleach: land ${ref}`, sha);
     if (merge.exitCode === 0) continue;
     const files = await unmergedPaths(git, cwd);
     await git.run(cwd, 'merge', '--abort');

@@ -57,7 +57,7 @@ function closedHarness(
 // a stack of its own so the landing under test keeps a clean log.
 async function stackBaseSha(): Promise<string> {
   const probe = closedHarness(['a']);
-  const stack = await probe.deps.isolate.landStack(REPO, ['node/a']);
+  const stack = await probe.deps.isolate.landStack(REPO, [{ ref: 'node/a', sha: 'node/a' }]);
   await stack.dispose();
   return stack.baseSha;
 }

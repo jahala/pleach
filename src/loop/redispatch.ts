@@ -37,6 +37,17 @@ export async function reopen(
   return { rebuilds, lines };
 }
 
+// The closes a landing may not publish, taken out of the closed set: judged by an
+// acceptance the plan has since changed, or built on one that was (D86).
+export async function reopenStale(
+  plan: Plan,
+  deps: ConductorDeps,
+  closed: ClosedSet,
+): Promise<Record<string, unknown>[]> {
+  const lines = await reopenChanged(plan, deps, closed);
+  return [...lines, ...cascade(plan, closed, new Set(lines.map((l) => l.node as string)))];
+}
+
 // A close was verified against the acceptance recorded in its receipt. When the
 // plan's current acceptance differs (a string compare, no pin semantics
 // parsed), the old verification proves nothing about the new one. With no

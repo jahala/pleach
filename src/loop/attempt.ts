@@ -350,7 +350,7 @@ export async function blockedByFile(
   telemetry: Verdict['telemetry'] = {},
   extra: Pick<RunNodeResult, 'runnerDetail'> = {},
 ): Promise<AttemptEnd | null> {
-  const text = await run.deps.isolate.readBlocked(iso.cwd);
+  const text = await run.deps.isolate.readBlocked(iso);
   if (text === null) return null;
   const blockedReason = blockedReasonOf(text);
   return settle(

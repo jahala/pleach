@@ -111,8 +111,7 @@ async function search(
 // would blame whoever is there.
 async function probeStack(landing: Landing, sinks: readonly Sink[]): Promise<Probed> {
   const { deps, plan, repoRoot } = landing;
-  const refs = sinks.map((sink) => sink.ref);
-  const stack = await deps.isolate.landStack(repoRoot, refs);
+  const stack = await deps.isolate.landStack(repoRoot, sinks);
   try {
     await provisionStack(landing, stack.cwd, setupsOf(plan, sinks), 'bisect-probe');
     const smokes = smokesOf(plan, sinks);

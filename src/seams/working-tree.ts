@@ -1,8 +1,8 @@
 import type { Dirent } from 'node:fs';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { IsolateCatastrophicError } from '../core/errors.ts';
-import type { WorkingTree } from '../loop/deps.ts';
+import type { JudgedTree, WorkingTree } from '../loop/deps.ts';
 import { type Git, gitFailed, nulSeparated, PLAIN_DIFF } from './git.ts';
 
 // What a node's builder left in its tree, and staging it.
@@ -21,6 +21,22 @@ async function exists(path: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+// BLOCKED.md as commit `ref` holds it, or null.
+async function blockedAt(git: Git, cwd: string, ref: string): Promise<string | null> {
+  const r = await git.run(cwd, 'show', `${ref}:${BLOCKED_FILE}`);
+  return r.exitCode === 0 ? r.stdout : null;
+}
+
+// An earlier attempt's BLOCKED.md is that attempt's answer. Left in the tree the
+// next one starts from, it blocked every later attempt with the old reason (D83).
+export async function forgetBlocked(git: Git, cwd: string, ref: string): Promise<void> {
+  if ((await blockedAt(git, cwd, ref)) === null) {
+    await rm(join(cwd, BLOCKED_FILE), { force: true });
+  } else {
+    await git.must(cwd, 'checkout', ref, '--', BLOCKED_FILE);
   }
 }
 
@@ -169,9 +185,11 @@ export function workingTree(git: Git): WorkingTree {
     return text.join('');
   }
 
-  async function readBlocked(cwd: string): Promise<string | null> {
+  async function readBlocked({ cwd, base }: JudgedTree): Promise<string | null> {
     try {
-      return await readFile(join(cwd, BLOCKED_FILE), 'utf8');
+      const text = await readFile(join(cwd, BLOCKED_FILE), 'utf8');
+      // One the repository itself carries says nothing about this node.
+      return text === (await blockedAt(git, cwd, base)) ? null : text;
     } catch (err) {
       // No file at the root — or a directory by that name — is the common
       // answer: the worker did not say it was blocked.
