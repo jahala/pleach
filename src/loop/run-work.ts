@@ -16,26 +16,25 @@ import type { SettleOutcome } from './tree-settle.ts';
 // (runNode) owns isolation, classification, retries and the worker lifecycle —
 // runWork only sends prompts, waits, and runs the exit-code gates that belong
 // to the Work shape; {command} work runs entirely through exec and is given a
-// null worker (run-node spawns none for it). A non-stop wait
+// null worker (worker-turn spawns none for it). A non-stop wait
 // (dead/timeout/input/idle/aborted) STOPS
 // the attempt immediately and is returned verbatim: blocked preempts every
-// gate (binding prose), and the run-node ladder decides what the reason means.
+// gate (binding prose), and the worker-turn ladder decides what the reason means.
 
 export interface RunWorkOpts {
   timeoutMs: number;
   // Evidence section appended to the worker prompt on a retry attempt (A3).
   // Absent on the first attempt; present and non-empty on every retry.
   evidence?: string;
-  // Teardown signal (D12): interrupts the WAIT — the run's long pole — and,
-  // for a {command} node, the command that stands in for one (D16). Gates run
-  // to completion, bounded by their own timeouts.
+  // Teardown signal (D12): interrupts a worker's wait, and any command or gate
+  // that is running (D16, D65).
   signal?: AbortSignal;
   // The conductor's idle timeout (D16): every wait this attempt makes ends
   // when the worker has been quiet that long, instead of riding timeoutMs.
   idleMs?: number;
   // The red-phase seal (D13): called with the red phase's worker result and the
   // red gate's exit code the moment the RED gate passes and before the next
-  // phase's prompt is sent, so the failing-test state is history. run-node
+  // phase's prompt is sent, so the failing-test state is history. worker-turn
   // supplies it — it owns the isolate seam and the journal; runWork only decides
   // the moment. It also REFUSES an empty red phase, throwing GateFailedError
   // ('red', …) like any gate: what the phase actually touched is the isolate
@@ -43,28 +42,28 @@ export interface RunWorkOpts {
   // file set travelling here.
   sealRed?: (result: WorkerResult, exitCode: number, phaseIndex: number) => Promise<void>;
   // The phase index this attempt's tree ALREADY has sealed (D13), or undefined
-  // for a tree that has sealed nothing. run-node tracks it per tree, so a
+  // for a tree that has sealed nothing. worker-turn tracks it per tree, so a
   // re-isolated tree (dead+resume) arrives undefined. The ladder re-enters
   // after that phase instead of remaking a seal the tree can no longer
   // honestly produce.
   redSealedAt?: number;
   // Whether the tree now holds BLOCKED.md at its root (D21). Asked after each
   // phase's worker stops: a phase that wrote it ends the ladder there, before
-  // its gate runs over the explanation or a later phase builds on it. run-node
+  // its gate runs over the explanation or a later phase builds on it. worker-turn
   // supplies it and reads the file itself once the attempt returns.
   wroteBlocked?: () => Promise<boolean>;
   // Record the whole working tree before a phase command gate runs, and restore
   // it when that gate goes red (issue #131): a gate never edits what the next
-  // attempt starts from. run-node supplies both — it owns the isolate seam and
+  // attempt starts from. worker-turn supplies both — it owns the isolate seam and
   // the journal, and restoreGateTree names the gate that went red.
   recordGateTree?: () => Promise<string>;
   restoreGateTree?: (tree: string, gate: 'red' | 'green') => Promise<void>;
   // Wait for the tree to stop changing before a phase gate reads it (issue
-  // #127). run-node supplies it — it owns the isolate seam, the sleep and the
+  // #127). worker-turn supplies it — it owns the isolate seam, the sleep and the
   // journal. A settle cut short by the run's own signal returns 'aborted'.
   settleTree?: () => Promise<SettleOutcome>;
   // The journal lines that say where this attempt is on its ladder (issue #63).
-  // run-node supplies both: it owns the journal seam. `openGate` answers with
+  // worker-turn supplies both: it owns the journal seam. `openGate` answers with
   // the function that records how the gate ended.
   onPhaseStart?: (phase: string, index: number) => Promise<void>;
   openGate?: (gate: 'red' | 'green') => Promise<CloseGate>;
@@ -74,7 +73,7 @@ export interface RunWorkOpts {
 // evidence section for retry attempts. {test,phases} and {command} nodes have
 // no single base prompt; their per-phase prompts are sent inside runWork, so
 // promptFor returns just the evidence framing for those shapes (used only when
-// run-node re-prompts — which only happens for {prompt} and {test,phases}).
+// worker-turn re-prompts — which only happens for {prompt} and {test,phases}).
 // Each attempt is a fresh worker, so the section says what it starts from: a
 // note sent to the previous attempt went with that worker (D21).
 const FRESH_START =
@@ -130,7 +129,7 @@ export async function runWork(
     // The run's own signal fired: the exec seam SIGKILLed the command tree, so
     // the non-zero exit below reports our teardown, not the command. This is
     // where that is knowable — the same answer the umbel adapter gives for an
-    // interrupted wait — so run-node hands the live tree back with status
+    // interrupted wait — so worker-turn hands the live tree back with status
     // 'aborted' (receipt written, tree quarantined as it stands) instead of
     // reading a halt as a failed gate and retrying it (ledger D16).
     if (haltedMidCommand(exitCode, opts.signal)) {
@@ -154,7 +153,7 @@ export async function runWork(
     };
   }
 
-  // Past the command shape the work is {prompt} or {phases}; run-node spawns a
+  // Past the command shape the work is {prompt} or {phases}; worker-turn spawns a
   // worker for exactly those, so one is always present here.
   const w = worker as Worker;
 

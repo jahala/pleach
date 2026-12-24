@@ -11,7 +11,7 @@ import { haltedMidCommand } from './gates.ts';
 // ── what a node is run with, and what it comes back as ───────────────────────
 
 // The quarantined tree an attempt stands on (D17): the sha it was taken at,
-// and the stat of what it holds when the seam could show one. run-plan resolves
+// and the stat of what it holds when the seam could show one. node-start resolves
 // it; run-node hands it to the worker that picks the work up.
 export interface ResumedFrom {
   sha: string;
