@@ -34,6 +34,7 @@ export type {
   RunnerSeam,
   RunSummary,
   Worker,
+  WorkerJob,
   WorkerResult,
 } from './loop/deps.ts';
 export type { LandOpts, LandSummary } from './loop/land.ts';

@@ -23,6 +23,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 
 - `pleach validate` warns when many nodes end a plan and no node joins them (D70).
 - A run's first line says how many nodes it will build, which are already verified, and which build of pleach is running. Receipts name the build too, as `1.0.0+<commit>` from a git checkout (D72).
+- Worker sessions are named after their plan and node, so `umbel ls` says whose each one is (D74).
 - `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 
 ### Fixed

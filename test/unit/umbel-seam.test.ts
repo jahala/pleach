@@ -129,6 +129,33 @@ describe('createUmbelSeam.spawnWorker — post-spawn existence probe', () => {
   });
 });
 
+// ── a session says whose it is (D74, issue #71) ─────────────────────────────
+// `umbel ls` lists every conductor's workers on the machine. A bare `pl-<hex>`
+// got another run's sessions killed by hand.
+describe('createUmbelSeam.spawnWorker: the session name', () => {
+  async function nameFor(job?: { source: string; node: string }): Promise<string> {
+    const { exec, calls } = makeRecordingExec();
+    await createUmbelSeam(exec, { bin: 'umbel' }).spawnWorker({ cwd: '/tmp', job });
+    return flagValue(spawnArgv(calls), '--name') ?? '';
+  }
+
+  test('carries the plan and the node', async () => {
+    const job = { source: 'docs/tend2/Pleach-Core.tend2.html', node: 'ga.E2E_1' };
+    expect(await nameFor(job)).toMatch(/^pl-pleach-core-ga-e2e-1-[0-9a-f]{8}$/);
+  });
+
+  test('stays a name umbel accepts, whatever the plan is called', async () => {
+    const accepted = /^[a-z0-9][a-z0-9-]{0,62}$/; // umbel's src/core/id.ts
+    const long = await nameFor({ source: `plans/${'p'.repeat(90)}.json`, node: 'n'.repeat(90) });
+    expect(long).toMatch(accepted);
+    // Neither half may crowd the other out.
+    expect(long).toContain('ppp');
+    expect(long).toContain('nnn');
+    expect(await nameFor({ source: 'gård/日本.html', node: 'a' })).toMatch(/^pl-a-[0-9a-f]{8}$/);
+    expect(await nameFor()).toMatch(/^pl-[0-9a-f]{8}$/);
+  });
+});
+
 // ── unattended by default (owner ruling, decker run 4) ──────────────────────
 // A fleet worker must never be interactively prompted — the needs-a-human lane
 // is for refusals and human checks, not consent clicks. umbel#57 maps

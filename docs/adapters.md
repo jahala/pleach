@@ -98,6 +98,9 @@ export interface RunnerSeam {
     model?: string;
     cwd: string;
     env?: Record<string, string>;
+    // Whose worker this is: the plan's source and the node. A runner that names
+    // its sessions puts both in the name; umbel's are `pl-<plan>-<node>-<random>`.
+    job?: { source: string; node: string };
   }): Promise<Worker>;
   // The provider names this runner can spawn. The face hands them (plus the
   // config's cast names) to validatePlan so a typo is refused before any spawn.

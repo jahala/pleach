@@ -23,6 +23,7 @@ import { execGateWithRetry, haltedMidCommand, SCAN_EXIT } from './gates.ts';
 import { isolateStart } from './node-start.ts';
 import { patchRefs } from './receipt-patch.ts';
 import { DEFAULT_TIMEOUT_MS } from './run-plan.ts';
+import { hiringFor } from './sessions.ts';
 
 // ── audit-node: re-adjudicating a quarantined close (ledger D17) ─────────────
 //
@@ -127,7 +128,8 @@ async function auditUnderLock(
   // refusal, a throw from the auditor's own seam — goes through one dispose,
   // after the close has finished with the tree (#74).
   try {
-    const outcome = await adjudicate(node, iso, deps, opts, timeoutMs);
+    const hiring = hiringFor(deps, { source: plan.source, node: node.id });
+    const outcome = await adjudicate(node, iso, hiring, opts, timeoutMs);
     // What the tree being judged got through of a phased work list (D13), as the
     // close that kept it recorded — carried, never recomputed.
     outcome.redSealedAt = seed.redSealedAt;

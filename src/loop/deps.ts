@@ -294,12 +294,21 @@ export interface Worker {
   session?: string;
 }
 
+// What a worker is for: the plan's source and the node. A runner that can name
+// its sessions puts both in the name, so a person looking at every session on
+// the machine can tell whose each one is (issue #71).
+export interface WorkerJob {
+  source: string;
+  node: string;
+}
+
 export interface RunnerSeam {
   spawnWorker(spec: {
     provider?: string;
     model?: string;
     cwd: string;
     env?: Record<string, string>;
+    job?: WorkerJob;
   }): Promise<Worker>;
   // The provider names this runner can spawn (issue #146). The face hands them
   // (plus the config's cast names) to validatePlan so a typo is refused before

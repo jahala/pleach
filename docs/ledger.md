@@ -760,6 +760,11 @@ checkpoint but have different lifetimes and trust domains.**
   providers it knew and never said that no config had been read, which is where the missing one was
   defined. **Fix:** the refusal says which config the list was read from, or that none was and that
   `--config` names one. Test: `test/e2e/casts.test.ts`.
+- **D74 ◦ [issue #71] Every worker session on the machine was called `pl-<hex>`.** `umbel ls` lists
+  them all, so three conductors at once gave a list nobody could read, and an operator killed two
+  sessions of another run. **Fix:** the loop tells the runner which plan and node a worker is for, and
+  umbel's sessions are named `pl-<plan>-<node>-<hex>`. Tests: `test/unit/umbel-seam.test.ts`,
+  `test/loop/worker-session.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

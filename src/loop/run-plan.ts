@@ -13,6 +13,7 @@ import { PlanInForce, type PlanReload } from './plan-in-force.ts';
 import { type Rebuild, reopen } from './redispatch.ts';
 import { copyRunJournalOrJournal, journalGapsOrJournal } from './run-journal.ts';
 import { runNode } from './run-node.ts';
+import { hiringFor } from './sessions.ts';
 import { type Settled, settleNode } from './settle-node.ts';
 
 // ── run-plan: the scheduler ──────────────────────────────────────────────────
@@ -161,7 +162,8 @@ async function runUnderLock(
   // Run one node to its place in `closed` or `ended`. Rejects only when the run
   // itself cannot go on: the journal refused a line.
   async function runOne(node: Node): Promise<void> {
-    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), baseRefs, deps, {
+    const hiring = hiringFor(deps, { source: plan.source, node: node.id });
+    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), baseRefs, hiring, {
       ...opts,
       signal,
     });
