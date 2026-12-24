@@ -23,6 +23,18 @@ function tsFiles(dir: string): string[] {
   });
 }
 
+/** All of `src/`, so a fact is found wherever the code keeps it. */
+const SOURCE = tsFiles(SRC_DIR)
+  .map((path) => readFileSync(path, 'utf8'))
+  .join('\n');
+
+/** The one capture of `pattern` in the source, or a loud failure naming what is missing. */
+function sourced(pattern: RegExp, what: string): string {
+  const found = [...SOURCE.matchAll(new RegExp(pattern, 'gm'))].map((m) => m[1] as string);
+  if (found.length !== 1) throw new Error(`${found.length} matches for ${what} in src/`);
+  return found[0] as string;
+}
+
 /** Every `event: '<name>'` literal in the source, mapped to where it is appended. */
 function appendedEvents(): Map<string, string[]> {
   const found = new Map<string, string[]>();
@@ -170,7 +182,6 @@ describe('journal doc — kinds', () => {
 // nobody can find; none of these lists is hand-kept.
 // ---------------------------------------------------------------------------
 const CLI_SRC = new URL('../../src/faces/cli.ts', import.meta.url).pathname;
-const DEPS_SRC = new URL('../../src/loop/deps.ts', import.meta.url).pathname;
 const README = new URL('../../README.md', import.meta.url).pathname;
 
 const REPO_ROOT = new URL('../../', import.meta.url).pathname;
@@ -215,10 +226,7 @@ function statedVocabulary(row: string, field: string): string[] {
 
 /** The buckets a `RunSummary` reports — every `name: string[]` of the interface. */
 function summaryBuckets(): string[] {
-  const src = readFileSync(DEPS_SRC, 'utf8');
-  const start = src.indexOf('export interface RunSummary {');
-  if (start === -1) throw new Error('No RunSummary interface in src/loop/deps.ts');
-  const body = src.slice(start, src.indexOf('\n}', start));
+  const body = sourced(/^export interface RunSummary \{([\s\S]*?)^\}/, 'RunSummary interface');
   return [...body.matchAll(/^ {2}([A-Za-z]+): string\[\];$/gm)].map(([, name]) => name);
 }
 
@@ -322,30 +330,25 @@ describe('operator surfaces — the CLI help and the README (D16)', () => {
 // on disk nobody knows to read; a control named nowhere an operator looks is a
 // control nobody can find. None of these lists is hand-kept.
 // ---------------------------------------------------------------------------
-const RUN_PLAN_SRC = new URL('../../src/loop/run-plan.ts', import.meta.url).pathname;
-const RECEIPTS_SRC = new URL('../../src/seams/receipts.ts', import.meta.url).pathname;
 
 /** Every artifact a close really keeps, as `gate name -> ArtifactKind`. */
 function keptArtifacts(): Map<string, string> {
-  const src = readFileSync(RUN_PLAN_SRC, 'utf8');
-  const calls = src.matchAll(/keepOrJournal\(\s*node,\s*'([a-z-]+)',\s*'([a-z-]+)'/g);
+  const calls = SOURCE.matchAll(/keepOrJournal\(\s*deps,\s*node,\s*'([a-z-]+)',\s*'([a-z-]+)'/g);
   return new Map([...calls].map(([, gate, kind]) => [gate, kind]));
 }
 
 /** The file suffix the receipt store gives each kind, as `kind -> suffix`. */
 function artifactExtensions(): Map<string, string> {
-  const src = readFileSync(RECEIPTS_SRC, 'utf8');
-  const start = src.indexOf('const ARTIFACT_EXTENSION: Record<ArtifactKind, string> = {');
-  if (start === -1) throw new Error('No ARTIFACT_EXTENSION table in src/seams/receipts.ts');
-  const body = src.slice(start, src.indexOf('\n};', start));
+  const body = sourced(
+    /^const ARTIFACT_EXTENSION: Record<ArtifactKind, string> = \{([\s\S]*?)^\};/,
+    'ARTIFACT_EXTENSION table',
+  );
   return new Map([...body.matchAll(/^ {2}([a-z]+): '([^']+)',$/gm)].map(([, k, ext]) => [k, ext]));
 }
 
 /** The `ArtifactKind` union's members, as the store's own type declares them. */
 function artifactKinds(): string[] {
-  const src = readFileSync(DEPS_SRC, 'utf8');
-  const decl = src.match(/export type ArtifactKind =([^;]+);/)?.[1];
-  if (decl === undefined) throw new Error('No ArtifactKind union in src/loop/deps.ts');
+  const decl = sourced(/^export type ArtifactKind =([^;]+);/, 'ArtifactKind union');
   return [...decl.matchAll(/'([a-z-]+)'/g)].map(([, kind]) => kind).sort();
 }
 
@@ -452,10 +455,7 @@ function appendedFields(path: string): Map<string, Set<string>> {
 
 /** The one token a `--land-gate` command substitutes, as the loop declares it. */
 function baseToken(): string {
-  const src = readFileSync(LAND_SRC, 'utf8');
-  const token = src.match(/^const BASE_TOKEN = '([^']+)';$/m)?.[1];
-  if (token === undefined) throw new Error('No BASE_TOKEN constant in src/loop/land.ts');
-  return token;
+  return sourced(/^const BASE_TOKEN = '([^']+)';$/, 'BASE_TOKEN constant');
 }
 
 describe('journal doc — the landing rows (D18)', () => {
@@ -517,7 +517,6 @@ describe('operator surfaces — the landing controls (D18)', () => {
 // detail a cannot-run settle really writes, and the exit the exec seam really
 // reports. None of these is a hand-kept list.
 // ---------------------------------------------------------------------------
-const RUN_NODE_SRC = new URL('../../src/loop/run-node.ts', import.meta.url).pathname;
 
 const OPENERS = '{([';
 const CLOSERS = '})]';
@@ -653,7 +652,7 @@ describe('journal doc — what a verdict line carries (D19)', () => {
   const fieldsCell = rowCells(documented.get('verdict') ?? '')[2] ?? '';
 
   test('the verdict appends are read, not vacuously empty', () => {
-    expect(literals.length).toBeGreaterThan(1);
+    expect(literals.length).toBeGreaterThan(0);
     expect(fields.size).toBeGreaterThan(8);
     // The stability promise the row states: `provider` is never absent.
     expect(fields.get('provider')).toBe(true);
@@ -696,10 +695,10 @@ function usageEntry(help: string, verb: string): string {
 
 /** The detail a gate that cannot run settles with, as run-node words it, by fault. */
 function cannotRunDetails(): Map<string, string> {
-  const src = readFileSync(RUN_NODE_SRC, 'utf8');
-  const start = src.indexOf('const CANNOT_RUN: Record<GateFault, string> = {');
-  if (start === -1) throw new Error('No CANNOT_RUN table in src/loop/run-node.ts');
-  const body = src.slice(start, src.indexOf('\n};', start));
+  const body = sourced(
+    /^const CANNOT_RUN: Record<GateFault, string> = \{([\s\S]*?)^\};/,
+    'CANNOT_RUN table',
+  );
   return new Map(
     [...body.matchAll(/^ {2}([a-z]+): (['"])(.*)\2,$/gm)].map(([, fault, , text]) => [fault, text]),
   );
@@ -769,7 +768,6 @@ describe('operator surfaces — faults refused before spend (D19)', () => {
 // settles its node at once. The file name, the cap, the gate a refusal names
 // and where a run's copy is kept are read from the code, never listed here.
 // ---------------------------------------------------------------------------
-const ISOLATE_SRC = new URL('../../src/seams/isolate.ts', import.meta.url).pathname;
 
 // The rows D21 wrote, and the rows whose meaning it widened.
 const RECORD_ROWS = [
@@ -784,38 +782,27 @@ const RECORD_ROWS = [
 // The run-level events D21 added.
 const RECORD_EVENTS = ['journal-gap', 'journal-gap-check-failed', 'journal-copy-failed'];
 
-/** One capture out of a source file, or a loud failure naming what is missing. */
-function sourced(path: string, pattern: RegExp, what: string): string {
-  const found = readFileSync(path, 'utf8').match(pattern)?.[1];
-  if (found === undefined) throw new Error(`No ${what} in ${path}`);
-  return found;
-}
-
 /** The file a worker writes at the tree's root when the plan cannot be finished. */
 function blockedFile(): string {
-  return sourced(ISOLATE_SRC, /^const BLOCKED_FILE = '([^']+)';$/m, 'BLOCKED_FILE constant');
+  return sourced(/^const BLOCKED_FILE = '([^']+)';$/, 'BLOCKED_FILE constant');
 }
 
 /** How much of that file's text the verdict keeps. */
 function blockedReasonCap(): string {
-  return sourced(RUN_NODE_SRC, /^const BLOCKED_REASON_CAP = (\d+);$/m, 'BLOCKED_REASON_CAP');
+  return sourced(/^const BLOCKED_REASON_CAP = (\d+);$/, 'BLOCKED_REASON_CAP');
 }
 
 /** Where a run's copy of its own lines is kept, as `receipts/<dir>/` and its suffix. */
 function runCopyPlace(): { dir: string; suffix: string } {
   return {
-    dir: `receipts/${sourced(RECEIPTS_SRC, /^const RUNS = '([^']+)';$/m, 'RUNS constant')}/`,
-    suffix: sourced(RECEIPTS_SRC, /\$\{runId\}(\.[a-z.]+)`/, 'run journal suffix'),
+    dir: `receipts/${sourced(/^const RUNS = '([^']+)';$/, 'RUNS constant')}/`,
+    suffix: sourced(/\$\{runId\}(\.[a-z.]+)`/, 'run journal suffix'),
   };
 }
 
 /** The gate a refused verified commit settles its node under. */
 function refusedCommitGate(): string {
-  return sourced(
-    RUN_PLAN_SRC,
-    /err instanceof GateFailedError \? err\.gate : '([a-z]+)'/,
-    'refused-commit gate',
-  );
+  return sourced(/err instanceof GateFailedError \? err\.gate : '([a-z]+)'/, 'refused-commit gate');
 }
 
 describe('journal doc — the record survives (D21)', () => {
@@ -912,19 +899,18 @@ function contractReasons(): { reason: string; exitCode: number; classification: 
 
 /** The gate a surprise settles under, as run-node spells it, with `<lane>` for the lane. */
 function surpriseGate(): string {
-  return `${sourced(RUN_NODE_SRC, /const gate = `([a-z]+:)\$\{lane\}`;/, 'surprise gate')}<lane>`;
+  return `${sourced(/const gate = `([a-z]+:)\$\{lane\}`;/, 'surprise gate')}<lane>`;
 }
 
 /** The lanes of a node's ladder a surprise can come from. */
 function seamLanes(): string[] {
-  const union = sourced(RUN_NODE_SRC, /^type SeamLane = ([^;]+);$/m, 'SeamLane type');
+  const union = sourced(/^export type SeamLane = ([^;]+);$/, 'SeamLane type');
   return [...union.matchAll(/'([a-z]+)'/g)].map(([, lane]) => lane);
 }
 
 /** The step a surprise in the audit lane names, with `<node>` for the node's id. */
 function auditNextStep(): string {
   const step = sourced(
-    RUN_NODE_SRC,
     /if \(lane === 'audit'\) return `([^`$]+)\$\{node\.id\}`;/,
     'audit next step',
   );

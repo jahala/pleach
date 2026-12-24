@@ -1,50 +1,10 @@
-import { shellOperatorRefusal, toArgv } from '../core/argv.ts';
-import { GUARD_REFUSED_EXIT, gateFault } from '../core/classify.ts';
-import {
-  GateCannotRunError,
-  GateFailedError,
-  type GateKind,
-  PlanInvalidError,
-} from '../core/errors.ts';
+import { gateFault } from '../core/classify.ts';
+import { GateCannotRunError, GateFailedError, PlanInvalidError } from '../core/errors.ts';
 import type { PhaseClosing } from '../core/handback.ts';
 import type { Node } from '../core/plan.ts';
-import type { ExecFn, ExecResult, Worker, WorkerResult } from './deps.ts';
-import type { SettleOutcome } from './settle.ts';
-
-// Exec a plan-authored command string with the no-shell guard: a bare shell
-// operator would be passed as a literal argument and do silently-wrong things
-// (the 2026-08-17 canary catch). Guard hits report exitCode -1 with the
-// escape hatch named; each gate reads it with gateFault as the plan's (D19).
-export async function guardedExec(
-  exec: ExecFn,
-  command: string,
-  opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
-): Promise<ExecResult> {
-  const refusal = shellGuardRefusal(command);
-  if (refusal !== null) {
-    // No child ran, so there is no stdout — pleach's own finding, on `output`.
-    return { output: refusal, stdout: '', exitCode: GUARD_REFUSED_EXIT };
-  }
-  return exec(toArgv(command), opts);
-}
-
-// A gate whose command could not run at all (D19) is not a red for this attempt
-// to fix: throw it as the plan's or the environment's before any exit-code rule
-// reads it — the red gate's "must fail" would otherwise seal a refusal as the
-// failing test.
-function refuseIfCannotRun(gate: GateKind, output: string, exitCode: number): void {
-  const fault = gateFault(exitCode);
-  if (fault !== null) throw new GateCannotRunError(gate, output, exitCode, fault);
-}
-
-// The guard as a question, askable without running anything: why `command`
-// cannot be exec'd, or null when it can. A caller that knows a command is
-// unrunnable before it provisions anything (a land gate, D18) refuses there
-// instead of paying for a worktree first.
-export function shellGuardRefusal(command: string): string | null {
-  const refusal = shellOperatorRefusal(command);
-  return refusal === null ? null : `command ${refusal}`;
-}
+import type { ExecFn, Worker, WorkerResult } from './deps.ts';
+import { type CloseGate, guardedExec, SCAN_EXIT } from './gates.ts';
+import type { SettleOutcome } from './tree-settle.ts';
 
 // runWork drives one attempt of a node's Work through its worker + exec gates.
 // It is given everything; it never reaches for a seam module. The caller
@@ -98,20 +58,11 @@ export interface RunWorkOpts {
   // #127). run-node supplies it — it owns the isolate seam, the sleep and the
   // journal. A settle cut short by the run's own signal returns 'aborted'.
   settleTree?: () => Promise<SettleOutcome>;
-  // The attempt in flight (issue #63) and the journal callbacks that say where
-  // this attempt is on its ladder. run-node supplies them — it owns the journal
-  // seam. Absent for direct callers that want no journaling (unit tests).
-  attempt?: number;
+  // The journal lines that say where this attempt is on its ladder (issue #63).
+  // run-node supplies both: it owns the journal seam. `openGate` answers with
+  // the function that records how the gate ended.
   onPhaseStart?: (phase: string, index: number) => Promise<void>;
-  onGateStart?: (gate: string) => Promise<void>;
-  // `exitCode` is the gate's own outcome (0 = passed, non-zero = refused);
-  // `output` is the raw gate output when it refused, capped by the caller.
-  onGateEnd?: (
-    gate: string,
-    exitCode: number,
-    durationMs: number,
-    output?: string,
-  ) => Promise<void>;
+  openGate?: (gate: 'red' | 'green') => Promise<CloseGate>;
 }
 
 // The base worker prompt for a node, plus an optional clearly-delimited
@@ -186,7 +137,8 @@ export async function runWork(
         telemetry: {},
       };
     }
-    refuseIfCannotRun('command', output, exitCode);
+    const fault = gateFault(exitCode);
+    if (fault !== null) throw new GateCannotRunError('command', output, exitCode, fault);
     if (exitCode !== 0) throw new GateFailedError('command', output, exitCode);
     return {
       finalMessage: output,
@@ -224,6 +176,7 @@ export async function runWork(
     // fails is not here — the throw discards the list and the attempt retries,
     // so only the final attempt's phases survive.
     const closings: PhaseClosing[] = [];
+    const closed = () => (closings.length > 0 ? { phaseClosings: closings } : {});
     for (let i = start; i < work.phases.length; i += 1) {
       const phase = work.phases[i] as (typeof work.phases)[number];
       // The journal says where this attempt is on its ladder (issue #63): one
@@ -245,91 +198,24 @@ export async function runWork(
         closings.push(closingOf(phase, i, last));
       }
       if (last.reason !== 'stop') {
-        return { ...last, ...(closings.length > 0 ? { phaseClosings: closings } : {}) };
+        return { ...last, ...closed() };
       }
       if (opts.wroteBlocked !== undefined && (await opts.wroteBlocked())) {
-        return { ...last, ...(closings.length > 0 ? { phaseClosings: closings } : {}) };
+        return { ...last, ...closed() };
       }
 
       // The worker stopped, but its own background command may still be writing
       // the tree the gate is about to read (issue #127). Settle it before the
       // red/green gate; an impl phase has no gate, so nothing reads the tree here.
-      if (opts.settleTree !== undefined && (phase.phase === 'red' || phase.phase === 'green')) {
-        await opts.onGateStart?.('settle');
-        const settleStartedAt = Date.now();
-        let settle: SettleOutcome;
-        try {
-          settle = await opts.settleTree();
-        } catch (err) {
-          if (err instanceof GateFailedError) {
-            await opts.onGateEnd?.(
-              'settle',
-              err.exitCode,
-              Date.now() - settleStartedAt,
-              err.evidence,
-            );
-          }
-          throw err;
-        }
-        if (settle.kind === 'aborted') {
-          return {
-            ...last,
-            reason: 'aborted',
-            ...(closings.length > 0 ? { phaseClosings: closings } : {}),
-          };
-        }
-        await opts.onGateEnd?.('settle', 0, Date.now() - settleStartedAt);
-      }
-
-      if (phase.phase === 'red') {
-        const before = opts.recordGateTree ? await opts.recordGateTree() : undefined;
-        await opts.onGateStart?.('red');
-        const gateStartedAt = Date.now();
-        const { output, exitCode } = await guardedExec(exec, work.test, {
-          cwd,
-          timeoutMs: opts.timeoutMs,
-        });
-        // A test that never ran is no red (D19). RED must FAIL: a test that
-        // already passes means no failing test was written — the TDD
-        // guarantee is void.
-        const fault = gateFault(exitCode);
-        if (fault !== null) {
-          await opts.onGateEnd?.('red', exitCode, Date.now() - gateStartedAt, output);
-          throw new GateCannotRunError('red', output, exitCode, fault);
-        }
-        if (exitCode === 0) {
-          // The gate went red over a tree nothing named as failing — rewind
-          // whatever the test command wrote before the retry starts from it.
-          if (before !== undefined) await opts.restoreGateTree?.(before, 'red');
-          await opts.onGateEnd?.('red', -1, Date.now() - gateStartedAt, output);
-          throw new GateFailedError('red', output, exitCode);
-        }
-        await opts.onGateEnd?.('red', 0, Date.now() - gateStartedAt);
-        // The red state is sealed as its own commit before the next prompt goes
-        // out (D13) — after that the tree carries impl work and nothing can
-        // prove the test ever failed. A red phase that wrote nothing fails the
-        // gate here instead of sealing.
-        if (opts.sealRed) await opts.sealRed(last, exitCode, i);
-      } else if (phase.phase === 'green') {
-        const before = opts.recordGateTree ? await opts.recordGateTree() : undefined;
-        await opts.onGateStart?.('green');
-        const gateStartedAt = Date.now();
-        const { output, exitCode } = await guardedExec(exec, work.test, {
-          cwd,
-          timeoutMs: opts.timeoutMs,
-        });
-        const fault = gateFault(exitCode);
-        if (fault !== null) {
-          await opts.onGateEnd?.('green', exitCode, Date.now() - gateStartedAt, output);
-          throw new GateCannotRunError('green', output, exitCode, fault);
-        }
-        if (exitCode !== 0) {
-          if (before !== undefined) await opts.restoreGateTree?.(before, 'green');
-          await opts.onGateEnd?.('green', exitCode, Date.now() - gateStartedAt, output);
-          throw new GateFailedError('green', output, exitCode);
-        }
-        await opts.onGateEnd?.('green', 0, Date.now() - gateStartedAt);
-      }
+      if (phase.phase !== 'red' && phase.phase !== 'green') continue;
+      const settled = await opts.settleTree?.();
+      if (settled?.kind === 'aborted') return { ...last, reason: 'aborted', ...closed() };
+      const exitCode = await phaseGate(phase.phase, work.test, exec, cwd, opts);
+      // The red state is sealed as its own commit before the next prompt goes
+      // out (D13) — after that the tree carries impl work and nothing can prove
+      // the test ever failed. A red phase that wrote nothing fails the gate here
+      // instead of sealing.
+      if (phase.phase === 'red') await opts.sealRed?.(last, exitCode, i);
     }
     // The guard above ran at least one phase, so last is set.
     return { ...(last as WorkerResult), phaseClosings: closings };
@@ -338,4 +224,33 @@ export async function runWork(
   // {prompt}: single send/wait.
   await w.send(promptFor(node, opts.evidence));
   return w.wait({ timeoutMs: opts.timeoutMs, signal: opts.signal, idleMs: opts.idleMs });
+}
+
+// The phase ladder's own gate: the node's test, which must fail after a red
+// phase and pass after a green one. A test that never ran is neither (D19), and
+// a refused gate's writes are rewound before the retry starts from them (#131).
+async function phaseGate(
+  gate: 'red' | 'green',
+  test: string,
+  exec: ExecFn,
+  cwd: string,
+  opts: RunWorkOpts,
+): Promise<number> {
+  const before = await opts.recordGateTree?.();
+  const close = await opts.openGate?.(gate);
+  const { output, exitCode } = await guardedExec(exec, test, { cwd, timeoutMs: opts.timeoutMs });
+  const fault = gateFault(exitCode);
+  if (fault !== null) {
+    await close?.(exitCode, output);
+    throw new GateCannotRunError(gate, output, exitCode, fault);
+  }
+  // A test that already passes in red means no failing test was written.
+  const holds = gate === 'red' ? exitCode !== 0 : exitCode === 0;
+  if (!holds) {
+    if (before !== undefined) await opts.restoreGateTree?.(before, gate);
+    await close?.(gate === 'red' ? SCAN_EXIT : exitCode, output);
+    throw new GateFailedError(gate, output, exitCode);
+  }
+  await close?.(0);
+  return exitCode;
 }

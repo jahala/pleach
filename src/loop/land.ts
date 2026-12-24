@@ -9,9 +9,9 @@ import { aheadOfUpstream } from '../core/local-only.ts';
 import type { Plan } from '../core/plan.ts';
 import { rebuildRef } from '../core/rebuild.ts';
 import { sinkIds, validatePlan } from '../core/validate.ts';
+import { resolveBaseRef, seedClosure } from './closed-set.ts';
 import type { ConductorDeps, LandStack } from './deps.ts';
-import { resolveBaseRef, seedClosure } from './run-plan.ts';
-import { guardedExec, shellGuardRefusal } from './run-work.ts';
+import { guardedExec, shellGuardRefusal } from './gates.ts';
 
 // ── land: the last mile (ledger B3) ──────────────────────────────────────────
 //

@@ -49,6 +49,10 @@ export interface Isolation {
   dispose: () => Promise<void>;
 }
 
+// What a gate that asks "what did the builder change" is given: the tree, and
+// the verified commit it was made from.
+export type JudgedTree = Pick<Isolation, 'cwd' | 'base'>;
+
 // A built-but-unpublished land stack: every sink merged in a throwaway
 // worktree at the target branch's tip. The loop gates in `cwd`, then either
 // publishes (ff-only) or disposes without a trace. Gate commands MAY write to

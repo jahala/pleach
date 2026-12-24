@@ -1,6 +1,7 @@
 import { GateFailedError } from '../core/errors.ts';
 import { decideSettle, SETTLE_BOUND_MS, SETTLE_WINDOW_MS } from '../core/settle.ts';
 import type { IsolateSeam, JournalSeam } from './deps.ts';
+import { sleptThrough } from './sleep.ts';
 
 // issue #127 — wait for the tree to settle after a worker stops, before any
 // gate reads it. The loop composes the isolate seam's recordTree with the
@@ -24,34 +25,6 @@ export interface SettleDeps {
 // The changing paths are journaled capped, with the real total beside them, so
 // a tree that rewrites a whole map does not flood the line.
 const SETTLE_PATHS_CAP = 50;
-
-// Sleep one settle window, cut short by the run's own signal (D16).
-async function sleepWindow(
-  sleep: (ms: number) => Promise<void>,
-  ms: number,
-  signal: AbortSignal | undefined,
-): Promise<'slept' | 'aborted'> {
-  if (signal === undefined) {
-    await sleep(ms);
-    return 'slept';
-  }
-  return new Promise<'slept' | 'aborted'>((resolve) => {
-    if (signal.aborted) {
-      resolve('aborted');
-      return;
-    }
-    let done = false;
-    const finish = (r: 'slept' | 'aborted'): void => {
-      if (done) return;
-      done = true;
-      signal.removeEventListener('abort', onAbort);
-      resolve(r);
-    };
-    const onAbort = (): void => finish('aborted');
-    signal.addEventListener('abort', onAbort, { once: true });
-    void sleep(ms).then(() => finish('slept'));
-  });
-}
 
 // Record the tree, wait a settle window, record again, and repeat until two
 // consecutive records are equal — a settled tree. `timing` overrides the
@@ -94,8 +67,7 @@ export async function settleWorkingTree(
       });
       throw new GateFailedError('settle', settleEvidence(paths), -1);
     }
-    const slept = await sleepWindow(deps.sleep, windowMs, signal);
-    if (slept === 'aborted') return { kind: 'aborted' };
+    if (!(await sleptThrough(deps.sleep, windowMs, signal))) return { kind: 'aborted' };
     waitedMs += windowMs;
     records.push(await deps.isolate.recordTree(cwd));
   }

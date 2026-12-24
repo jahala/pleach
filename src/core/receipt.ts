@@ -14,7 +14,7 @@
 //
 // Hashing is stdlib computation (no I/O, deterministic) — core stays pure.
 import { createHash } from 'node:crypto';
-import type { Verdict } from './plan.ts';
+import type { Node, Verdict } from './plan.ts';
 import type { Redaction } from './redact.ts';
 
 // Pinned to the canonical doc's header (docs/contract/plan-schema.md); the
@@ -296,4 +296,13 @@ export function computeDegraded(node: {
   if (node.accept.smoke === undefined) out.push('smoke:unconfigured');
   if (node.accept.audit === undefined) out.push('audit:unconfigured');
   return out;
+}
+
+// The node's acceptance as command strings — the receipt's evolution-
+// invalidation record (§D). Generic strings, no pin semantics parsed.
+export function acceptanceOf(node: Node): { smoke?: string; audit?: string } {
+  return {
+    ...(node.accept.smoke !== undefined ? { smoke: node.accept.smoke } : {}),
+    ...(node.accept.audit !== undefined ? { audit: node.accept.audit.command } : {}),
+  };
 }
