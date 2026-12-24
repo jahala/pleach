@@ -1,0 +1,37 @@
+{
+  "name": "pleach",
+  "summary": "Deterministic conductor for DAGs of verified agent work: isolates each plan node in a git worktree, enforces gates, and publishes a branch only for verified work.",
+  "kind": [
+    "conductor"
+  ],
+  "version": "1.0.0",
+  "install": {
+    "git": {
+      "url": "https://github.com/jahala/pleach",
+      "rev": "a4b15edb1280f137d49f53b0e9adbe26f054f8f9"
+    }
+  },
+  "faces": {
+    "cli": "pleach",
+    "skill": ".claude/skills/pleach-plan/SKILL.md"
+  },
+  "check": null,
+  "metric": "bun run check",
+  "context": {
+    "upfront_tokens": null
+  },
+  "coverage": {
+    "languages": [],
+    "kinds": []
+  },
+  "flagged": [
+    {
+      "what": "metric",
+      "why": "pleach's own measure is how often a node closes verified, and no command computes it yet. This one runs the repository's checks."
+    },
+    {
+      "what": "context.upfront_tokens",
+      "why": "the pleach-plan skill puts its description in front of a session, and nobody has measured what that costs."
+    }
+  ]
+}
