@@ -123,21 +123,23 @@ An operator runs a whole DAG unattended, and only verified work publishes a bran
 - [x] (code) dispose-before-visibility: dependent's isolate never precedes dep's dispose (cross-node wake race). · test/loop/run-plan.test.ts @8a4ff35 · by cli
 - [x] (code) Seed closure: closed integration node seeds transitive ancestors; ancestors don't re-run. · test/loop/run-plan.test.ts @407fc02 · by cli
 - [x] (code) Pre-commit marker safety: markers written after in-node gate (auditor droppings) fail node; no commit. · test/loop/run-plan.test.ts @0bb0406 · by cli
-- [x] (code) Node execution ladder order: setup exec precedes build send; scanMarkers precedes stage; smoke exec precedes audit spawn. · test/loop/run-node.test.ts @76bfeb4 · by cli
-- [x] (code) Worker always killed after wait resolves (all paths). · test/loop/run-node.test.ts @ffe31fd · by cli
-- [x] (code) Smoke gate fail evidence: re-prompt on retry contains the smoke output tail. · test/loop/run-node.test.ts @9838a04 · by cli
+- [x] (code) Node execution ladder order: setup exec precedes build send; scanMarkers precedes stage; smoke exec precedes audit spawn. · test/loop/run-node.test.ts @06ba57bc5ffae5 · by cli
+- [x] (code) Worker always killed after wait resolves (all paths). · test/loop/run-node.test.ts @d468d34c5ffae5 · by cli
+- [x] (code) Smoke gate fail evidence: re-prompt on retry contains the smoke output tail. · test/loop/run-node.test.ts @bdad10dc5ffae5 · by cli
 - [x] (code) {command} work: exit 0 → synthetic stop WorkerResult; non-zero → GateFailedError(command). · test/loop/run-work.test.ts @1ecb94a · by cli
 - [x] (code) {test,phases} work: RED must fail (exit 0 throws GateFailedError(red)); GREEN must pass (non-zero throws GateFailedError(green)). · test/loop/run-work.test.ts @f435d2a · by cli
-- [x] (code) Lazy worker spawn: a {command} node reaches a verified close without the runner ever spawning a worker. · test/loop/run-node.test.ts @1d3c34b · by cli
+- [x] (code) Lazy worker spawn: a {command} node reaches a verified close without the runner ever spawning a worker. · test/loop/run-node.test.ts @7520fe8c5ffae5 · by cli
 - [x] (code) Resume: a node already verified in the ledger is reported in RunSummary.alreadyVerified and never re-run. · test/loop/run-plan.test.ts @fb9024e
-- [x] (code) accept.audit.model: the cross-provider auditor is spawned at the requested model when the plan pins one. · test/loop/run-node.test.ts @057c667 · by cli
+- [x] (code) accept.audit.model: the cross-provider auditor is spawned at the requested model when the plan pins one. · test/loop/run-node.test.ts @d422e9fc5ffae5 · by cli
 
 - [x] (code) A smoke gate that writes into the tree and fails is rewound before the retry: attempt 2 starts without the gate's write, `gate-writes-restored` names the path, and the published tree does not carry it · test/loop/gate-writes-restored.test.ts @3649edf · by cli
 - [x] (code) Through the real CLI, a smoke that appends `[!]` to a file and fails once leaves no `[!]` on `node/<id>` once the retry passes · test/e2e/gate-writes-restored.test.ts @9358056 · by cli
-- [x] (code) The isolate seam records the whole working tree without touching the index and restores exactly what changed since: a gate's modification, deletion and new file are undone, the friction journal is kept, and a worker's untracked file the gate never touched is neither rewritten nor named · test/integration/isolate.test.ts @82d2b00 · by cli
+- [x] (code) The isolate seam records the whole working tree without touching the index and restores exactly what changed since: a gate's modification, deletion and new file are undone, the friction journal is kept, and a worker's untracked file the gate never touched is neither rewritten nor named · test/integration/isolate.test.ts @38d455c1c3ed2a · by cli
 - [x] (code) A provider error re-runs inside the same attempt on a backoff (15 s doubling, five waits, or from `--provider-backoff-ms`), the provider's text in the re-prompt and each wait journaled; once the waits are spent the attempt counts and the verdict names the cause; a stop during a wait settles aborted · test/loop/provider-error-backoff.test.ts @75bc5c5 · by cli
 - [x] (code) After a worker's stop the loop waits until two tree records match before any gate, a tree still changing past the bound fails under the `settle` gate naming the path, a stop during the wait settles aborted, and settleMs 0 waits not at all · test/loop/tree-settle.test.ts @8ed9e87 · by cli
 - [x] (code) A worker spawn that fails before any work is retried on the provider backoff without spending an attempt, settles failed naming the error once the waits are spent, and settles aborted when the run stops mid-wait · test/loop/spawn-error-retry.test.ts @053c57808ab9ef · by cli
+- [x] (code) A ledger that throws on one verdict fails that node and nothing else: the published commit keeps its receipt, and the other nodes go on · test/loop/ledger-refuses.test.ts @efa67be90a4daf · by cli
+- [x] (code) A node that leaves `red` out closes only when its test command passes, and is refused when it fails · test/loop/gate-events.test.ts @cceaebff572264 · by cli
 ## For #operator #developer
 
 ## Tried
@@ -146,5 +148,6 @@ An operator runs a whole DAG unattended, and only verified work publishes a bran
 - 2026-10-21 D32 (#131): a failed gate's writes are rewound before the retry, built by a DeepSeek V4 Pro worker through umbel. The lead's review found the restore treating every untracked file as changed, so it rewrote and named worker files no gate touched; it now records the tree after the gate and restores exactly the difference. Rejected collecting a passing gate's writes into the commit: the commit holds what was staged and judged (D24), and whole-map artefacts are re-earned at land (#112).
 - 2026-10-21 D34 (#151) and D35 (#127), built by DeepSeek V4 Pro workers through umbel. The lead's review made the first backoff wait and the settle window run options (`--provider-backoff-ms`, `--settle-ms` / `$PLEACH_SETTLE_MS`), because the e2e suite paid a real 15 s backoff and about 60 s of settle windows; the suite preloads `PLEACH_SETTLE_MS=0`. It also pinned the abort-during-settle path, which the worker had left untested. Merging the two found them interacting (the settle's sleep counted among the backoff test's); that test now runs with the settle off. Rejected umbel-side detection of the pane's background children: umbel exposes none today.
 - 2026-11-05 D56 (#177), built by a DeepSeek V4 Pro worker, proven red on master by the lead. Changed in review: a comment in core/classify.ts still called every other spawn failure terminal.
+- 2026-12-24 D59 and #104/#113. Settling sat outside the guard that was said to catch everything. The red-less phase shapes needed no contract change, only a name and a test; an optional `red: "existing"` was rejected because leaving the phase out already says it.
 </script>
 <script src="./loop.js"></script>
