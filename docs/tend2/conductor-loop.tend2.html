@@ -123,14 +123,14 @@ An operator runs a whole DAG unattended, and only verified work publishes a bran
 - [x] (code) dispose-before-visibility: dependent's isolate never precedes dep's dispose (cross-node wake race). · test/loop/run-plan.test.ts @8a4ff35 · by cli
 - [x] (code) Seed closure: closed integration node seeds transitive ancestors; ancestors don't re-run. · test/loop/run-plan.test.ts @407fc02 · by cli
 - [x] (code) Pre-commit marker safety: markers written after in-node gate (auditor droppings) fail node; no commit. · test/loop/run-plan.test.ts @0bb0406 · by cli
-- [x] (code) Node execution ladder order: setup exec precedes build send; scanMarkers precedes stage; smoke exec precedes audit spawn. · test/loop/run-node.test.ts @06ba57bc5ffae5 · by cli
-- [x] (code) Worker always killed after wait resolves (all paths). · test/loop/run-node.test.ts @d468d34c5ffae5 · by cli
-- [x] (code) Smoke gate fail evidence: re-prompt on retry contains the smoke output tail. · test/loop/run-node.test.ts @bdad10dc5ffae5 · by cli
+- [x] (code) Node execution ladder order: setup exec precedes build send; scanMarkers precedes stage; smoke exec precedes audit spawn. · test/loop/run-node.test.ts @06ba57bfc713ea · by cli
+- [x] (code) Worker always killed after wait resolves (all paths). · test/loop/run-node.test.ts @d468d34fc713ea · by cli
+- [x] (code) Smoke gate fail evidence: re-prompt on retry contains the smoke output tail. · test/loop/run-node.test.ts @bdad10dfc713ea · by cli
 - [x] (code) {command} work: exit 0 → synthetic stop WorkerResult; non-zero → GateFailedError(command). · test/loop/run-work.test.ts @1ecb94a · by cli
 - [x] (code) {test,phases} work: RED must fail (exit 0 throws GateFailedError(red)); GREEN must pass (non-zero throws GateFailedError(green)). · test/loop/run-work.test.ts @f435d2a · by cli
-- [x] (code) Lazy worker spawn: a {command} node reaches a verified close without the runner ever spawning a worker. · test/loop/run-node.test.ts @7520fe8c5ffae5 · by cli
+- [x] (code) Lazy worker spawn: a {command} node reaches a verified close without the runner ever spawning a worker. · test/loop/run-node.test.ts @7520fe8fc713ea · by cli
 - [x] (code) Resume: a node already verified in the ledger is reported in RunSummary.alreadyVerified and never re-run. · test/loop/run-plan.test.ts @fb9024e
-- [x] (code) accept.audit.model: the cross-provider auditor is spawned at the requested model when the plan pins one. · test/loop/run-node.test.ts @d422e9fc5ffae5 · by cli
+- [x] (code) accept.audit.model: the cross-provider auditor is spawned at the requested model when the plan pins one. · test/loop/run-node.test.ts @d422e9ffc713ea · by cli
 
 - [x] (code) A smoke gate that writes into the tree and fails is rewound before the retry: attempt 2 starts without the gate's write, `gate-writes-restored` names the path, and the published tree does not carry it · test/loop/gate-writes-restored.test.ts @3649edf · by cli
 - [x] (code) Through the real CLI, a smoke that appends `[!]` to a file and fails once leaves no `[!]` on `node/<id>` once the retry passes · test/e2e/gate-writes-restored.test.ts @9358056 · by cli

@@ -344,16 +344,19 @@ describe('BLOCKED.md settles the attempt however it ended (D21)', () => {
   test.each([
     ['idle', 'idle'],
     ['input', 'input'],
-  ] as const)('a worker that explains and then ends %s is blocked with the file’s text, not the runner’s', async (_, reason) => {
-    const h = endsAfterExplaining(stop({ reason, message: PROMPT_TAIL }));
+  ] as const)(
+    'a worker that explains and then ends %s is blocked with the file’s text, not the runner’s',
+    async (_, reason) => {
+      const h = endsAfterExplaining(stop({ reason, message: PROMPT_TAIL }));
 
-    const summary = await runPlan(plan(), h.deps, OPTS);
+      const summary = await runPlan(plan(), h.deps, OPTS);
 
-    expect(summary.blocked).toEqual(['x']);
-    const verdict = lastEmitted(h, 'x');
-    expect(verdict.evidence.blockedReason).toBe(EXPLANATION);
-    expect(verdict.attempts).toBe(1);
-  });
+      expect(summary.blocked).toEqual(['x']);
+      const verdict = lastEmitted(h, 'x');
+      expect(verdict.evidence.blockedReason).toBe(EXPLANATION);
+      expect(verdict.attempts).toBe(1);
+    },
+  );
 
   // ledger: D21
   test('a worker that explains and then times out is not given another attempt', async () => {

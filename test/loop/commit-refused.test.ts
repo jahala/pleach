@@ -102,7 +102,8 @@ describe('a refused verified commit is a gate verdict (D21)', () => {
     expect(commitGate?.gate).toBe('commit');
     expect(commitGate?.exitCode).toBe(-1);
     // The sealed pointer is to the very tail the journal keeps.
-    const tail = (verdictLines(h, 'x')[0]?.gate as { outputTail: string }).outputTail;
+    const gate = verdictLines(h, 'x')[0]?.gate as { outputTail: string };
+    const tail = gate.outputTail;
     expect(commitGate?.outputTailSha).toBe(sha256Hex(tail));
     expect(receipt.refs?.quarantineBranch).toBe('quarantine/x');
     expect(receipt.refs?.quarantineSha).toBe(quarantineSha);

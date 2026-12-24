@@ -128,7 +128,8 @@ describe('a surprise in the audit lane, after a green worker and a green smoke (
     const seamGate = receipt.facts.gates.at(-1);
     expect(seamGate?.gate).toBe('seam:audit');
     expect(seamGate?.exitCode).toBe(-1);
-    const tail = (verdictLines(h, 'x')[0]?.gate as { outputTail: string }).outputTail;
+    const gate = verdictLines(h, 'x')[0]?.gate as { outputTail: string };
+    const tail = gate.outputTail;
     expect(seamGate?.outputTailSha).toBe(sha256Hex(tail));
     // The smoke that passed before the surprise is still on the record.
     expect(receipt.facts.gates.some((g) => g.gate === 'smoke' && g.exitCode === 0)).toBe(true);

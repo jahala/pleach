@@ -11,8 +11,7 @@ import { sleptThrough } from './sleep.ts';
 // aborted.
 
 export type SettleOutcome =
-  | { kind: 'settled'; waitedMs: number; windows: number }
-  | { kind: 'aborted' };
+  { kind: 'settled'; waitedMs: number; windows: number } | { kind: 'aborted' };
 
 // The narrow slice of the world this loop needs — recordTree and a read-only
 // tree diff to name what is still changing, the injected sleep, and the journal.
