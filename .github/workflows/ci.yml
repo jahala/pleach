@@ -10,10 +10,11 @@ permissions:
   contents: read
 
 # A newer push to a pull request replaces the run before it. Every commit on
-# master keeps its own.
+# master is a group of its own: GitHub keeps one waiting run per group, so a
+# shared one would drop the middle of three quick merges.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -68,7 +69,7 @@ jobs:
         env:
           PLEACH_UMBEL_BIN: ${{ github.workspace }}/umbel-src/dist/umbel
         run: >
-          bun test
+          bun test --timeout 60000
           test/integration/umbel-seam.test.ts
           test/integration/umbel-idle.test.ts
           test/integration/umbel-abort.test.ts

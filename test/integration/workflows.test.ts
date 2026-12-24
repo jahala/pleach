@@ -40,9 +40,12 @@ for (const name of names) {
       expect(workflow.permissions).toEqual({ contents: 'read' });
     });
 
-    test('stops a run that a newer push has replaced', () => {
-      expect(workflow.concurrency?.group).toContain('github.ref');
-      expect(workflow.concurrency?.['cancel-in-progress']).toBeDefined();
+    // On master each commit is its own group, so none loses its run.
+    test('stops a pull request run that a newer push has replaced, and no other', () => {
+      expect(workflow.concurrency?.group).toContain(
+        "github.event_name == 'pull_request' && github.ref || github.sha",
+      );
+      expect(workflow.concurrency?.['cancel-in-progress']).toBe(true);
     });
 
     for (const [id, job] of Object.entries(workflow.jobs)) {
