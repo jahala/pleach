@@ -21,6 +21,9 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `pleach status <plan>` and `pleach wait <plan>`: a run's state read from its journal, so a conductor stops polling the log. `wait` blocks until the run (or `--node`) settles and exits 0 when everything is closed or was already verified, 1 otherwise, 124 on `--timeout` (D31).
 - `pleach audit-wrap -- <check>` turns any check into the `tend-audit-result` block an audit command must print (D33).
 
+- `pleach validate` warns when many nodes end a plan and no node joins them (D70).
+- `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
+
 ### Fixed
 - A verified commit holds every file its gates judged, whatever the file is called. A name with a space, a quote or a non-ASCII letter used to be left out without a word (D60).
 - An audit script the builder rewrote is refused even when the builder committed the edit, made it in the red phase, or left it in a tree a later run resumed. The secrets and deletion checks read the same history (D61).
@@ -33,6 +36,8 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `pleach land` can be halted: Ctrl-C ends the running gate, removes the stack and lands nothing (D67).
 - A landing publishes exactly the commit its gates judged (D67).
 - When a landing's check passes on its retry, the checks after it still run (D68).
+- The run log names the files a conflict-marker refusal is about (D69).
+- A node rebuilt after a refused landing also stands on whatever has landed since, so it is not refused a second time for the same reason (D71).
 - Gates check the same rules in pleach's worktrees as on the branch: worktrees moved out of `.git/` to `~/.cache/pleach/worktrees` (or `$PLEACH_WORKTREE_HOME`). A node whose gates need packages installs them in `setup` (D55).
 - A worker spawn that fails before any work is retried without spending an attempt (D56).
 - One land pins every conflicting node, and one run rebuilds them all, so siblings that share a file land in one cycle (D57).

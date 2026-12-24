@@ -25,8 +25,9 @@ export function gateEvidence(gate: string, exitCode: number, output: string): st
   return `Gate '${gate}' failed (exit ${exitCode}). Output tail:\n${outputTail(output)}`;
 }
 
+// The files share the first line, because that line is all the run log prints.
 export function markerEvidence(markers: readonly string[]): string {
-  return `Conflict markers remain in:\n${markers.join('\n')}\nResolve the conflict markers.`;
+  return `Conflict markers remain in: ${markers.join(', ')}\nResolve the conflict markers.`;
 }
 
 export function auditFailEvidence(failing: AuditResult['verdicts']): string {

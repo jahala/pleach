@@ -22,18 +22,20 @@ export function isolateStart(
   };
 }
 
-// A rebuilt node (issue #116) starts from the stack commit, then the group
-// members rebuilt before it (issue #175), then its needs. A worker node takes
+// A rebuilt node (issue #116) starts from the stack commit, then what landed on
+// the branch since (D71), then the group members rebuilt before it (issue #175),
+// then its needs. A worker node takes
 // its own previous branch on top, because its markers are what the worker
 // integrates; `--fresh` and a command node build without it.
 export function rebuildStart(
   node: Node,
   baseRefs: ReadonlyMap<string, string>,
-  { onto, after }: Rebuild,
+  { onto, tip, after }: Rebuild,
   fresh: boolean,
 ): IsolateStart {
+  const landed = tip === undefined ? [onto] : [onto, tip];
   return {
-    base: [onto, ...after.map((id) => `node/${id}`), ...needRefs(node, baseRefs)],
+    base: [...landed, ...after.map((id) => `node/${id}`), ...needRefs(node, baseRefs)],
     ...(fresh || 'command' in node.work ? {} : { work: `node/${node.id}` }),
   };
 }

@@ -210,22 +210,39 @@ export function nodeSummaries(plan: Plan): NodeSummary[] {
   });
 }
 
+// What is legal and still likely a mistake: `pleach validate` names each one and
+// exits 0. Pure.
+export function planWarnings(plan: Plan): string[] {
+  return [...implEndings(plan), ...unjoinedEnds(plan)];
+}
+
 // A phased node's GREEN gate is what proves the combined tree (base + red +
 // impl) passes the test. Phases that end on 'impl' never reach it, so the node
-// would close on a failing-test gate alone (ledger D13). That is a plan defect,
-// not an invalid plan — `pleach validate` names it and still exits 0. Pure.
-export function planWarnings(plan: Plan): string[] {
-  const warnings: string[] = [];
-  for (const node of plan.nodes) {
-    if (!('phases' in node.work)) continue;
-    const last = node.work.phases[node.work.phases.length - 1];
-    if (last?.phase === 'impl') {
-      warnings.push(
-        `node '${node.id}': phases end on impl — the green gate never runs, the combined tree is never proven`,
-      );
-    }
-  }
-  return warnings;
+// would close on a failing-test gate alone (ledger D13).
+function implEndings(plan: Plan): string[] {
+  return plan.nodes
+    .filter((n) => 'phases' in n.work && n.work.phases.at(-1)?.phase === 'impl')
+    .map(
+      (n) =>
+        `node '${n.id}': phases end on impl — the green gate never runs, the combined tree is never proven`,
+    );
+}
+
+// More separate ends than this reads as features nobody joined. It is a dial:
+// raise it if plans of truly separate work keep meeting the warning.
+const MOST_SEPARATE_ENDS = 3;
+
+// A node whose tests supply a missing piece themselves passes its gates while
+// the program never calls it (ledger D70). Only a node built on all of them can
+// run the assembled program.
+function unjoinedEnds(plan: Plan): string[] {
+  const ends = sinkIds(plan);
+  if (ends.length <= MOST_SEPARATE_ENDS) return [];
+  return [
+    `${ends.length} nodes end the plan and no node joins them: ${ends.join(', ')}. ` +
+      'Each is proven alone, so a feature nothing calls would still land. ' +
+      'If they belong to one program, add a node that needs them all, with an accept.smoke that runs it',
+  ];
 }
 
 // The audit diversity rule (binding prose), against the provider that will

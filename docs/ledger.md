@@ -734,6 +734,19 @@ checkpoint but have different lifetimes and trust domains.**
   its retry, the gate ended there: the smokes listed after it never ran on the composition, and it landed.
   **Fix:** each smoke has one retry of its own, and the pass goes on. Test:
   `test/loop/land-stack-gates.test.ts`.
+- **D69 ◦ [issue #183] A marker refusal never said which file.** The run log prints the first line of a
+  gate's evidence, and the marker gate put its files on the lines after it. **Fix:** the files share the
+  first line. Test: `test/unit/narrate.test.ts`.
+- **D70 ◦ [issue #181] A plan of many separate ends landed features nothing calls.** Each node's own
+  tests supplied the missing piece, every gate passed, and the assembled program never ran one of them.
+  **Fix:** `pleach validate` warns when more than three nodes end a plan, names them and suggests a
+  joining node whose smoke runs the program. It stays a warning, because separate work is legitimate;
+  three is a dial (`MOST_SEPARATE_ENDS`). Test: `test/unit/validate-sinks.test.ts`.
+- **D71 ⚠ [issue #185] A rebuild stood on the stack of the refused landing, and work that had landed
+  since conflicted it again.** With several plans landing on one branch the pinned stack is old as soon
+  as another plan lands, so the rebuilt node met that work only at its own landing. **Fix:** the branch's
+  tip at run time is merged onto the stack before the group's own work, and `land-rebuild` records it as
+  `tip`. Tests: `test/loop/land-rebuild.test.ts`, `test/e2e/land-rebuild.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

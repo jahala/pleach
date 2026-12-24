@@ -9,10 +9,12 @@ import type { ConductorDeps } from './deps.ts';
 // acceptance changed (§D), a land conflict pinned it (issue #116), or a node it
 // was built on reopened.
 
-// What a pinned node rebuilds on (issue #116): the landed stack, and the group
-// members that share it and come before (issue #175).
+// What a pinned node rebuilds on (issue #116): the stack its landing was refused
+// on, the branch's tip now when other work has landed since (D71), and the group
+// members that share the stack and come before (issue #175).
 export interface Rebuild {
   onto: string;
+  tip?: string;
   after: string[];
 }
 
@@ -76,19 +78,34 @@ async function reopenPinned(
   const rebuilds = new Map<string, Rebuild>();
   const lines: Record<string, unknown>[] = [];
   for (const [onto, group] of groups) {
+    const tip = await landedSince(deps, repoRoot, onto);
     for (const [i, id] of group.entries()) {
       const after = group.slice(0, i);
       closed.delete(id);
-      rebuilds.set(id, { onto, after });
+      rebuilds.set(id, { onto, after, ...(tip !== undefined ? { tip } : {}) });
       lines.push({
         event: 'land-rebuild',
         node: id,
         onto,
+        ...(tip !== undefined ? { tip } : {}),
         ...(after.length > 0 ? { after } : {}),
       });
     }
   }
   return { rebuilds, lines };
+}
+
+// The tip of the branch a landing goes onto, when it holds work the refused stack
+// does not: another plan landed meanwhile, and a node rebuilt without it would
+// only conflict again (D71).
+async function landedSince(
+  deps: ConductorDeps,
+  repoRoot: string,
+  onto: string,
+): Promise<string | undefined> {
+  const tip = await deps.isolate.refSha(repoRoot, 'HEAD');
+  if (tip === null || (await deps.isolate.isAncestor(repoRoot, tip, onto))) return undefined;
+  return tip;
 }
 
 // A closed dependent's verification embedded the old ancestor. Only sinks land,

@@ -142,6 +142,34 @@ describe('pleach land + rebuild — e2e (issue #116)', () => {
     expect(shared).not.toContain('<<<<<<<');
   });
 
+  // D71 (issue #185): between the refusal and the rebuild, other work reaches the
+  // branch and touches the same file.
+  test('a branch that moved after the refusal is in the rebuild, so it lands', async () => {
+    const planPath = join(repo, 'plan.json');
+    await writeFile(planPath, JSON.stringify(PLAN));
+    const flags = ['--no-redact', planPath, '--config', CONFIG, '--repo-root', repo];
+
+    expect((await pleach(['run', ...flags], repo)).code).toBe(0);
+    expect((await pleach(['land', ...flags], repo)).code).toBe(1);
+
+    await writeFile(join(repo, 'shared.txt'), 'A\nother plan\n');
+    await gitIn(repo, 'add', 'shared.txt');
+    await gitIn(repo, 'commit', '-m', 'another plan lands');
+    const tip = await gitIn(repo, 'rev-parse', 'HEAD');
+
+    expect((await pleach(['run', ...flags], repo)).code).toBe(0);
+    expect(await gitIn(repo, 'merge-base', tip, 'node/b')).toBe(tip);
+
+    // Only b is on the branch's current tip; a was verified before it moved.
+    const land = await pleach(['land', ...flags, '--sinks', 'b'], repo);
+    expect(land.stderr).not.toContain('conflict');
+    expect(land.code).toBe(0);
+    const shared = await gitIn(repo, 'show', 'HEAD:shared.txt');
+    expect(shared).toContain('other plan');
+    expect(shared).toContain('B');
+    expect(shared).not.toContain('<<<<<<<');
+  });
+
   test('three siblings are pinned together and rebuilt in one run (issue #175)', async () => {
     const planPath = join(repo, 'plan.json');
     const three = {

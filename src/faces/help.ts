@@ -139,8 +139,9 @@ the plan's sinks onto the branch checked out in --repo-root. It refuses unless
 EVERY plan node is verified (with --sinks, unless every named one is). A merge
 conflict aborts with the repo untouched and pins every conflicting sink at
 refs/pleach/rebuild/<id> — the next \`pleach run\` rebuilds the whole group on the
-landed stack in plan order (each later rebuild merges the earlier ones; a worker
-integrates the sibling's change, the gates judge it), then \`pleach land\` again.
+landed stack and whatever reached the branch since, in plan order (each later
+rebuild merges the earlier ones; a worker integrates the sibling's change, the
+gates judge it), then \`pleach land\` again.
 A non-fast-forward aborts with the repo untouched.
 
 Resuming is automatic: re-running a plan skips nodes already verified in the

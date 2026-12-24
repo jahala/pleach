@@ -51,8 +51,10 @@ A conflict is never merged by hand. pleach pins every conflicting sink: it write
 `refs/pleach/rebuild/<id>` for each, all at the one final clean stack commit (the
 target tip plus every sink that merged cleanly) and journals one `land-conflict`
 line per sink with the node, that stack commit and the files. The next `pleach
-run` rebuilds the whole group on that stack, in plan order — each later rebuild
-merges the earlier ones' newly rebuilt `node/<id>` branches, then its own
+run` rebuilds the whole group on that stack, in plan order. Work that landed on the
+branch after the refusal, from another plan say, is merged onto the stack first, so
+the rebuilt node meets it in front of a worker and not at the next landing. Each later
+rebuild merges the earlier ones' newly rebuilt `node/<id>` branches, then its own
 verified branch on top with the conflict markers in the tree — so a worker
 integrates the sibling's change and the whole gate ladder judges the result. The
 close records `facts.base.kind: 'land-rebuild'`, and on publish the pin is

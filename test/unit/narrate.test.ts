@@ -2,6 +2,7 @@
 // stderr lines — one per event worth a human's glance, null for noise.
 // Blocked-on-human is the shout: it must be unmissable and carry the reason.
 import { describe, expect, test } from 'bun:test';
+import { markerEvidence } from '../../src/core/evidence.ts';
 import { narrateEvent } from '../../src/faces/narrate.ts';
 
 describe('narrateEvent (W1 narration floor)', () => {
@@ -9,6 +10,20 @@ describe('narrateEvent (W1 narration floor)', () => {
     const line = narrateEvent({ event: 'run-start', goal: 'build the thing', nodes: 3 });
     expect(line).toContain('3');
     expect(line).toContain('build the thing');
+  });
+
+  // D69 (issue #183): the line named the problem and never the file.
+  test('a marker refusal names the files that hold the markers', () => {
+    const line = narrateEvent({
+      event: 'gate-end',
+      node: 'api',
+      gate: 'markers',
+      attempt: 1,
+      exitCode: 1,
+      durationMs: 3,
+      outputTail: markerEvidence(['src/board.ts', 'src/a b.ts']),
+    });
+    expect(line).toContain('Conflict markers remain in: src/board.ts, src/a b.ts');
   });
 
   test('node-start is a single plain line', () => {
