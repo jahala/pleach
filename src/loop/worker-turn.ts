@@ -1,6 +1,11 @@
 import { providerBackoff } from '../core/backoff.ts';
 import { classify, isWorkerReason, spawnRefusalKind } from '../core/classify.ts';
-import { GateCannotRunError, GateFailedError, WorkerSpawnError } from '../core/errors.ts';
+import {
+  GateCannotRunError,
+  GateFailedError,
+  GateHaltedError,
+  WorkerSpawnError,
+} from '../core/errors.ts';
 import {
   mergeEvidence,
   outputTail,
@@ -216,6 +221,7 @@ async function work(
     });
   } catch (err) {
     await endSession(attempt, worker);
+    if (err instanceof GateHaltedError) return abortedAt(attempt, `${err.gate}:aborted`);
     if (err instanceof GateCannotRunError) return gateCannotRun(attempt, err);
     if (err instanceof GateFailedError) {
       return (await blockedByFile(attempt, tree)) ?? gateRefused(attempt, err);

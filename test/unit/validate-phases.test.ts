@@ -14,7 +14,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PlanSchema } from '../../src/core/plan.ts';
 import { planWarnings } from '../../src/core/validate.ts';
-import { validateReport } from '../../src/faces/cli.ts';
+import { validateReport } from '../../src/faces/verbs/validate.ts';
 
 function plan(nodes: unknown[]) {
   return PlanSchema.parse({ goal: 'g', source: 's', nodes });

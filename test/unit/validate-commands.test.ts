@@ -19,7 +19,7 @@ import { describe, expect, test } from 'bun:test';
 import { PlanInvalidError } from '../../src/core/errors.ts';
 import { PlanSchema } from '../../src/core/plan.ts';
 import { validatePlan } from '../../src/core/validate.ts';
-import { validateReport } from '../../src/faces/cli.ts';
+import { validateReport } from '../../src/faces/verbs/validate.ts';
 import { shellGuardRefusal } from '../../src/loop/gates.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { makeHarness } from '../loop/harness.ts';

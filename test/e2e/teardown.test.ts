@@ -163,6 +163,40 @@ describe('teardown keeps the work — e2e', () => {
     expect(events.indexOf('run-aborted')).toBeLessThan(events.indexOf('run-end'));
   }, 120_000);
 
+  // ledger: D65 — `--now` ended a worker's wait and left a running gate alone,
+  // so the run went on for as long as the gate did, then ran it once more.
+  test('pleach stop --now ends a gate mid-command: aborted, its tree kept, never retried', async () => {
+    const started = join(signals, 'smoke-started');
+    await writeFile(
+      planPath,
+      JSON.stringify({
+        goal: 'a halt reaches the gate that is running',
+        source: 'e2e-teardown-gate',
+        nodes: [
+          {
+            id: 'gated',
+            work: { command: 'bash -lc "echo built > built.txt"' },
+            // Longer than the test may take: only the halt can end it.
+            accept: { smoke: `bash -c "touch ${started}; sleep 600"` },
+            policy: { maxAttempts: 2 },
+          },
+        ],
+      }),
+    );
+
+    const run = spawnPleach(repo, ['run', '--no-redact', planPath, '--repo-root', repo]);
+    await waitForFile(started, 30_000);
+    const stop = await pleach(repo, ['stop', planPath, '--now', '--repo-root', repo]);
+    expect(stop.code).toBe(0);
+
+    const { code, stdout } = await collect(run);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout.trim())).toMatchObject({ aborted: ['gated'], failed: [] });
+    expect(await gitIn(repo, 'show', 'quarantine/gated:built.txt')).toBe('built');
+    const events = eventNames(await journalLines(repo));
+    expect(events).not.toContain('gate-retry');
+  }, 120_000);
+
   // ledger: D16 — the drain stops the next launch, never the current node.
   test('pleach stop: the in-flight node closes, the dependent never starts, the marker is consumed', async () => {
     const started = join(signals, 'first-started');

@@ -35,6 +35,13 @@ export async function openGate(
   };
 }
 
+// Whether a red says the run was halted while the command ran (D65): the exec
+// seam kills the command's whole tree when the signal fires, so the exit code
+// reports the teardown and not the work.
+export function haltedMidCommand(exitCode: number, signal: AbortSignal | undefined): boolean {
+  return exitCode !== 0 && signal?.aborted === true;
+}
+
 // Exec a plan-authored command string with the no-shell guard: a bare shell
 // operator would be passed as a literal argument and do silently-wrong things
 // (the 2026-08-17 canary catch). Guard hits report exitCode -1 with the
@@ -74,7 +81,7 @@ export async function execGateWithRetry(
   nodeId: string,
   gate: 'setup' | 'smoke',
   command: string,
-  opts: { cwd: string; timeoutMs: number },
+  opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
 ): Promise<ExecResult> {
   // Issue #131: a gate never edits what the next attempt starts from. Record the
   // tree before the gate; every red run is rewound so its writes are not
@@ -84,6 +91,10 @@ export async function execGateWithRetry(
   const before = await deps.isolate.recordTree(opts.cwd);
   const first = await guardedExec(deps.exec, command, opts);
   if (first.exitCode === 0 || gateFault(first.exitCode) !== null) return first;
+  if (haltedMidCommand(first.exitCode, opts.signal)) {
+    await restoreGateWrites(deps, nodeId, gate, opts.cwd, before);
+    return first;
+  }
   await deps.journal.append({ event: 'gate-retry', node: nodeId, gate });
   await restoreGateWrites(deps, nodeId, gate, opts.cwd, before);
   const retry = await guardedExec(deps.exec, command, opts);

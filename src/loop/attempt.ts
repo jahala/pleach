@@ -6,6 +6,7 @@ import type { Node, Verdict } from '../core/plan.ts';
 import type { AuditRecord, GateRecord } from '../core/receipt.ts';
 import { unverifiedVerdict } from '../core/verdicts.ts';
 import type { ConductorDeps, Isolation, WorkerResult } from './deps.ts';
+import { haltedMidCommand } from './gates.ts';
 
 // ── what a node is run with, and what it comes back as ───────────────────────
 
@@ -30,7 +31,7 @@ export interface ResumedFrom {
 
 export interface RunNodeOpts {
   defaultTimeoutMs: number;
-  // Teardown signal (D12) — interrupts worker waits; everything else settles.
+  // Teardown signal (D12): interrupts worker waits and running gates.
   signal?: AbortSignal;
   // The conductor's idle timeout (D16) — carried into every wait this node
   // makes, the build worker's and the auditor's alike: a wedged worker of
@@ -239,6 +240,9 @@ export function commandGateEnd(
   exitCode: number,
   output: string,
 ): AttemptEnd | null {
+  if (haltedMidCommand(exitCode, attempt.run.opts.signal)) {
+    return abortedAt(attempt, `${gate}:aborted`);
+  }
   const fault = gateFault(exitCode);
   if (fault !== null) return cannotRun(attempt, command, exitCode, fault, output);
   if (exitCode === 0) return null;
@@ -293,8 +297,8 @@ function gateRanLabel(node: Node, gate: GateKind): string {
   }
 }
 
-// The run's own signal ended a wait (D16, issue #127): the node did not lose,
-// the run stopped holding it.
+// The run's own signal ended a wait or a gate (D16, D65, issue #127): the node
+// did not lose, the run stopped holding it.
 export function abortedAt(
   { run, number }: Attempt,
   ran: string,

@@ -8,7 +8,7 @@
  * The prior inline logic ignored 'partial', so a partial-only run reported 0.
  */
 import { describe, expect, test } from 'bun:test';
-import { summaryExitCode } from '../../src/faces/cli.ts';
+import { summaryExitCode } from '../../src/faces/verbs/run.ts';
 import type { RunSummary } from '../../src/loop/deps.ts';
 
 function summary(over: Partial<RunSummary> = {}): RunSummary {

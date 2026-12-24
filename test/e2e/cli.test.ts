@@ -101,6 +101,33 @@ describe('pleach CLI — validate and usage', () => {
     expect(r.stderr).toContain("unknown verb 'frobnicate'");
     expect(r.stderr).not.toContain('plan.json');
   });
+
+  // ledger: D64 — a flag the verb never reads was accepted and dropped, so the
+  // operator believed a control was on that did nothing.
+  test('a flag the verb does not read is refused, naming the verbs that do', async () => {
+    const r = await pleach(['land', PROOF_PLAN, '--fresh']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("land does not take --fresh (it belongs to 'run')");
+  });
+
+  test('a landing control on a run that does not land is refused', async () => {
+    const r = await pleach(['run', PROOF_PLAN, '--sinks', 'wordcount']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--sinks shapes a landing: pass --land too');
+  });
+
+  test('--only and --sinks together are refused: each names what lands', async () => {
+    const both = ['--land', '--only', 'wordcount', '--sinks', 'slugify'];
+    const r = await pleach(['run', PROOF_PLAN, ...both]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--only already names what lands: drop --sinks');
+  });
+
+  test('a word the verb has no place for is refused', async () => {
+    const r = await pleach(['validate', PROOF_PLAN, 'second.json']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("validate: unexpected argument 'second.json'");
+  });
 });
 
 // ── full stack ────────────────────────────────────────────────────────────────

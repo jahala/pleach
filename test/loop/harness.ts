@@ -396,7 +396,9 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
     const r = opts.execScript
       ? opts.execScript(argv, execOpts.cwd, git)
       : { output: '', exitCode: 0 };
-    return { output: r.output, stdout: r.stdout ?? r.output, exitCode: r.exitCode };
+    // The seam SIGKILLs the command tree when the signal it was given fires.
+    const exitCode = execOpts.signal?.aborted === true ? 137 : r.exitCode;
+    return { output: r.output, stdout: r.stdout ?? r.output, exitCode };
   };
 
   // ── isolate ─────────────────────────────────────────────────────────────────

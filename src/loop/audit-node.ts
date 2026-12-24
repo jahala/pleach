@@ -19,7 +19,7 @@ import {
   writeReceiptOrJournal,
 } from './closing.ts';
 import type { ConductorDeps, IsolateStart, Isolation } from './deps.ts';
-import { execGateWithRetry, SCAN_EXIT } from './gates.ts';
+import { execGateWithRetry, haltedMidCommand, SCAN_EXIT } from './gates.ts';
 import { isolateStart } from './node-start.ts';
 import { patchRefs } from './receipt-patch.ts';
 import { DEFAULT_TIMEOUT_MS } from './run-plan.ts';
@@ -190,8 +190,12 @@ async function adjudicate(
     const { output, exitCode } = await execGateWithRetry(deps, node.id, 'setup', node.setup, {
       cwd: iso.cwd,
       timeoutMs,
+      signal: opts.signal,
     });
     gates.push({ gate: 'setup', exitCode });
+    if (haltedMidCommand(exitCode, opts.signal)) {
+      return refused({ ran: 'setup:aborted', exitCode: SCAN_EXIT }, 'aborted');
+    }
     if (exitCode !== 0) {
       return { ...refused({ ran: node.setup, exitCode }), gateOutputTail: outputTail(output) };
     }

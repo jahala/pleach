@@ -5,6 +5,8 @@ import { shellOperatorRefusal } from '../../src/core/argv.ts';
 import { SPAWN_FAILED_EXIT } from '../../src/core/classify.ts';
 import { KINDS } from '../../src/core/journal-envelope.ts';
 import { VerdictSchema } from '../../src/core/plan.ts';
+import { FLAGS, VERB_NAMES } from '../../src/faces/flags.ts';
+import { HELP } from '../../src/faces/help.ts';
 
 // ---------------------------------------------------------------------------
 // ledger: D13 — the journal is a published read surface: docs/journal.md's
@@ -181,7 +183,7 @@ describe('journal doc — kinds', () => {
 // control that exists in code and nowhere an operator looks is a control
 // nobody can find; none of these lists is hand-kept.
 // ---------------------------------------------------------------------------
-const CLI_SRC = new URL('../../src/faces/cli.ts', import.meta.url).pathname;
+const PARSED_FLAGS = Object.keys(FLAGS);
 const README = new URL('../../README.md', import.meta.url).pathname;
 
 const REPO_ROOT = new URL('../../', import.meta.url).pathname;
@@ -230,31 +232,6 @@ function summaryBuckets(): string[] {
   return [...body.matchAll(/^ {2}([A-Za-z]+): string\[\];$/gm)].map(([, name]) => name);
 }
 
-/** The help block the CLI prints, read out of its source. */
-function helpText(): string {
-  const src = readFileSync(CLI_SRC, 'utf8');
-  const open = src.indexOf('const HELP = `');
-  if (open === -1) throw new Error('No HELP block in src/faces/cli.ts');
-  const from = open + 'const HELP = `'.length;
-  const close = src.indexOf('\n`;', from);
-  if (close === -1) throw new Error('Unterminated HELP block in src/faces/cli.ts');
-  return src.slice(from, close);
-}
-
-/** Every verb `runCli` dispatches on — its real comparisons and case labels. */
-function dispatchedVerbs(): string[] {
-  const src = readFileSync(CLI_SRC, 'utf8');
-  const compared = [...src.matchAll(/verb === '([a-z][a-z-]*)'/g)].map(([, verb]) => verb);
-  const cased = [...src.matchAll(/case '([a-z][a-z-]*)':/g)].map(([, verb]) => verb);
-  return [...new Set([...compared, ...cased])].sort();
-}
-
-/** Every long flag `parseFlags` accepts — a flag case is the only `case '--…'`. */
-function parsedFlags(): string[] {
-  const src = readFileSync(CLI_SRC, 'utf8');
-  return [...new Set([...src.matchAll(/case '(--[a-z-]+)':/g)].map(([, flag]) => flag))].sort();
-}
-
 /** The verbs the README's `## Usage` block lists. */
 function usageVerbs(md: string): string[] {
   const start = md.indexOf('\n## Usage\n');
@@ -288,19 +265,19 @@ describe('journal doc — the halted-run vocabulary (D16)', () => {
 });
 
 describe('operator surfaces — the CLI help and the README (D16)', () => {
-  const help = helpText();
+  const help = HELP;
   // Structural: this block parses the README's own `## Usage` table, so it reads
   // the file itself rather than the wider documentation surface.
   const readme = readFileSync(README, 'utf8');
 
   test('both surfaces are read, not vacuously empty', () => {
-    expect(dispatchedVerbs().length).toBeGreaterThan(4);
-    expect(parsedFlags().length).toBeGreaterThan(8);
+    expect(VERB_NAMES.length).toBeGreaterThan(4);
+    expect(PARSED_FLAGS.length).toBeGreaterThan(8);
     expect(usageVerbs(readme).length).toBeGreaterThan(2);
   });
 
   test('the help advertises every verb the CLI dispatches and every flag it parses', () => {
-    const unadvertised = [...dispatchedVerbs().map((verb) => `pleach ${verb}`), ...parsedFlags()]
+    const unadvertised = [...VERB_NAMES.map((verb) => `pleach ${verb}`), ...PARSED_FLAGS]
       .filter((token) => !help.includes(token))
       .sort();
     expect(unadvertised).toEqual([]);
@@ -308,7 +285,7 @@ describe('operator surfaces — the CLI help and the README (D16)', () => {
 
   test("the README's usage block lists every verb the CLI dispatches", () => {
     const listed = usageVerbs(readme);
-    const missing = dispatchedVerbs().filter((verb) => !listed.includes(verb));
+    const missing = VERB_NAMES.filter((verb) => !listed.includes(verb));
     expect(missing).toEqual([]);
   });
 
@@ -397,11 +374,11 @@ describe('journal doc — what a close keeps beside its receipt (D17)', () => {
 const KEEPING_CONTROLS = ['pleach audit', '--fallback-provider', '--fresh'];
 
 describe('operator surfaces — the controls over kept work (D17)', () => {
-  const help = helpText();
+  const help = HELP;
   const readme = readmeSurface();
 
   test('every control named here is one the CLI really has', () => {
-    const real = [...dispatchedVerbs().map((verb) => `pleach ${verb}`), ...parsedFlags()];
+    const real = [...VERB_NAMES.map((verb) => `pleach ${verb}`), ...PARSED_FLAGS];
     const phantom = KEEPING_CONTROLS.filter((control) => !real.includes(control)).sort();
     expect(phantom).toEqual([]);
   });
@@ -485,11 +462,11 @@ describe('journal doc — the landing rows (D18)', () => {
 });
 
 describe('operator surfaces — the landing controls (D18)', () => {
-  const help = helpText();
+  const help = HELP;
   const readme = readmeSurface();
 
   test('every control named here is one the CLI really parses', () => {
-    const phantom = LANDING_CONTROLS.filter((flag) => !parsedFlags().includes(flag)).sort();
+    const phantom = LANDING_CONTROLS.filter((flag) => !PARSED_FLAGS.includes(flag)).sort();
     expect(phantom).toEqual([]);
   });
 
@@ -720,7 +697,7 @@ function unsaid(text: string, topic: string, facts: string[]): string[] {
 }
 
 describe('operator surfaces — faults refused before spend (D19)', () => {
-  const help = helpText();
+  const help = HELP;
   const readme = readmeSurface();
   // The one wording validate and the exec guard share, read by calling it.
   const refusal = shellOperatorRefusal('true && true') ?? '';

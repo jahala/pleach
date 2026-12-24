@@ -86,7 +86,7 @@ function buildReason(f: AccountFacts): string {
         ? capped(f.detail, REASON_CAP)
         : `rejected after ${f.attempts} attempt(s)`;
     case 'aborted':
-      return `the run was halted mid-wait after ${f.attempts} attempt(s) — the node did not lose`;
+      return `the run was halted after ${f.attempts} attempt(s) — the node did not lose`;
   }
 }
 

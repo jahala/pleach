@@ -701,6 +701,20 @@ checkpoint but have different lifetimes and trust domains.**
   could run. **Fix:** `main.ts` keeps the process alive until the verb answers. `packageManager` in
   `package.json` pins the Bun that CI installs. Test: `test/e2e/nothing-is-lost.test.ts` (red on Bun
   1.5 before the fix).
+- **D64 ⚠ [audit] A flag the verb never reads was accepted and dropped.** `pleach land --fresh`,
+  `pleach run --sinks a` without `--land`, a second plan path: each ran as if it had not been typed, so
+  the operator believed in a control that was not on. **Fix:** every flag in `faces/flags.ts` names the
+  verbs that read it, and any other verb refuses it (exit 2), naming the ones that do. A landing control
+  on a run that does not land, `--sinks` beside `--only`, and a word the verb has no place for are
+  refused too. Test: `test/e2e/cli.test.ts`.
+- **D65 ⚠ [audit] A halt never reached the gate that was running.** `pleach stop --now` and Ctrl-C ended
+  a worker's wait, and a `setup`, `smoke` or phase test already running went on to its own end, up to the
+  whole attempt timeout; its red was then retried. Killing it without asking why would have been worse: a
+  killed test in a red phase reads as the failing test the phase must prove. **Fix:** the run's signal
+  goes to every gate command, a red under a halted run is the halt's and not the work's
+  (`haltedMidCommand`), and the node settles `aborted` with `gate.ran: '<gate>:aborted'`, unretried, the
+  gate's half-done writes rewound before its tree is kept. Tests: `test/loop/abort-settles.test.ts`,
+  `test/e2e/teardown.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

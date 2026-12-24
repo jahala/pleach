@@ -1,9 +1,14 @@
 import { gateFault } from '../core/classify.ts';
-import { GateCannotRunError, GateFailedError, PlanInvalidError } from '../core/errors.ts';
+import {
+  GateCannotRunError,
+  GateFailedError,
+  GateHaltedError,
+  PlanInvalidError,
+} from '../core/errors.ts';
 import type { PhaseClosing } from '../core/handback.ts';
 import type { Node } from '../core/plan.ts';
 import type { ExecFn, Worker, WorkerResult } from './deps.ts';
-import { type CloseGate, guardedExec, SCAN_EXIT } from './gates.ts';
+import { type CloseGate, guardedExec, haltedMidCommand, SCAN_EXIT } from './gates.ts';
 import type { SettleOutcome } from './tree-settle.ts';
 
 // runWork drives one attempt of a node's Work through its worker + exec gates.
@@ -120,7 +125,7 @@ export async function runWork(
       timeoutMs: opts.timeoutMs,
       // A {command} node spawns no worker, so this exec IS its wait — the run's
       // long pole, and the one thing the teardown signal must reach (D16).
-      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      signal: opts.signal,
     });
     // The run's own signal fired: the exec seam SIGKILLed the command tree, so
     // the non-zero exit below reports our teardown, not the command. This is
@@ -128,7 +133,7 @@ export async function runWork(
     // interrupted wait — so run-node hands the live tree back with status
     // 'aborted' (receipt written, tree quarantined as it stands) instead of
     // reading a halt as a failed gate and retrying it (ledger D16).
-    if (exitCode !== 0 && opts.signal?.aborted === true) {
+    if (haltedMidCommand(exitCode, opts.signal)) {
       return {
         finalMessage: output,
         filesTouched: [],
@@ -238,7 +243,18 @@ async function phaseGate(
 ): Promise<number> {
   const before = await opts.recordGateTree?.();
   const close = await opts.openGate?.(gate);
-  const { output, exitCode } = await guardedExec(exec, test, { cwd, timeoutMs: opts.timeoutMs });
+  const { output, exitCode } = await guardedExec(exec, test, {
+    cwd,
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+  });
+  // Asked before anything reads the exit code: a killed test is not a failing
+  // one, and a red phase would seal it as proof (D65).
+  if (haltedMidCommand(exitCode, opts.signal)) {
+    if (before !== undefined) await opts.restoreGateTree?.(before, gate);
+    await close?.(exitCode, output);
+    throw new GateHaltedError(gate);
+  }
   const fault = gateFault(exitCode);
   if (fault !== null) {
     await close?.(exitCode, output);

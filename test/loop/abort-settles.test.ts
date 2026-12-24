@@ -11,7 +11,8 @@
 // answers too (its own half is test/integration/umbel-abort.test.ts).
 import { describe, expect, test } from 'bun:test';
 import { PlanSchema } from '../../src/core/plan.ts';
-import { summaryExitCode } from '../../src/faces/cli.ts';
+import { summaryExitCode } from '../../src/faces/verbs/run.ts';
+import { auditNode } from '../../src/loop/audit-node.ts';
 import type { WorkerResult } from '../../src/loop/deps.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { makeHarness, stop } from './harness.ts';
@@ -121,5 +122,81 @@ describe('an aborted wait settles as aborted and keeps the work (D16)', () => {
     expect(h.git.refs.has('quarantine/x')).toBe(true);
     expect(h.git.refs.has('node/x')).toBe(false);
     expect(summaryExitCode(summary)).toBe(1);
+  });
+});
+
+// ledger: D65 — a gate already running when the run was halted ran to its end,
+// up to its whole timeout, and its red was then retried.
+describe('a halt reaches the gate that is running (D65)', () => {
+  const COMMANDS = {
+    setup: { work: { prompt: 'build x' }, setup: 'provision' },
+    smoke: { work: { prompt: 'build x' }, accept: { smoke: 'prove' } },
+    red: { work: { test: 'prove', phases: [{ phase: 'red', prompt: 'write it' }] } },
+    green: { work: { test: 'prove', phases: [{ phase: 'green', prompt: 'make it' }] } },
+  };
+
+  for (const [gate, shape] of Object.entries(COMMANDS)) {
+    test(`${gate}: killed with the run, never retried, settled aborted`, async () => {
+      const controller = new AbortController();
+      const h = makeHarness({
+        changedByNode: { x: ['src/x.ts'] },
+        execScript: () => {
+          controller.abort();
+          return { output: 'half way', exitCode: 0 };
+        },
+      });
+      const plan = PlanSchema.parse({
+        goal: 'g',
+        source: 's',
+        nodes: [{ id: 'x', ...shape, policy: { maxAttempts: 2 } }],
+      });
+
+      const summary = await runPlan(plan, h.deps, { ...OPTS, signal: controller.signal });
+
+      expect(summary).toMatchObject({ aborted: ['x'], failed: [], closed: [] });
+      expect(h.emitted.at(-1)?.evidence.gate).toEqual({ ran: `${gate}:aborted`, exitCode: -1 });
+      expect(h.log.count('exec')).toBe(1);
+      expect(h.git.refs.has('quarantine/x')).toBe(true);
+      const ends = h.journal.filter((e) => e.event === 'gate-end' && e.gate === gate);
+      expect(ends.map((e) => e.exitCode)).toEqual([137]);
+    });
+  }
+
+  test('the setup of a re-audit: killed with it, settled aborted', async () => {
+    const controller = new AbortController();
+    let halt = false;
+    const h = makeHarness({
+      changedByNode: { x: ['src/x.ts'] },
+      auditEgress: () => 'prose, no verdict block',
+      execScript: (argv) => {
+        if (halt && argv[0] === 'provision') controller.abort();
+        return { output: '', exitCode: 0 };
+      },
+    });
+    const plan = PlanSchema.parse({
+      goal: 'g',
+      source: 's',
+      nodes: [
+        {
+          id: 'x',
+          work: { prompt: 'build x' },
+          setup: 'provision',
+          accept: { smoke: 'prove', audit: { command: 'judge', provider: 'codex' } },
+          policy: { maxAttempts: 1 },
+        },
+      ],
+    });
+    await runPlan(plan, h.deps, OPTS);
+    halt = true;
+    const audits = h.log.count('spawn:audit', 'x');
+
+    const result = await auditNode(plan, 'x', h.deps, {
+      repoRoot: OPTS.repoRoot,
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe('quarantined');
+    expect(h.receipts.get('x')?.facts.status).toBe('aborted');
+    expect(h.log.count('spawn:audit', 'x')).toBe(audits);
   });
 });

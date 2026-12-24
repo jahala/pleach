@@ -219,6 +219,7 @@ async function setupGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEn
   const { output, exitCode } = await execGateWithRetry(deps, node.id, 'setup', node.setup, {
     cwd: iso.cwd,
     timeoutMs,
+    signal: attempt.run.opts.signal,
   });
   await close(exitCode, output);
   attempt.facts.gates.push({ gate: 'setup', exitCode });
@@ -286,6 +287,7 @@ async function smokeGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEn
   const { output, stdout, exitCode } = await execGateWithRetry(deps, node.id, 'smoke', command, {
     cwd: iso.cwd,
     timeoutMs,
+    signal: attempt.run.opts.signal,
   });
   // A findings log outlives the tree (D14). The parse decides, not the exit
   // code: a `weeder check --strict` that fails wrote the log that says why. It
