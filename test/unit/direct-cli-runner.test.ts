@@ -17,7 +17,7 @@ function resolvedHandle(stdout: string, exitCode: number): SpawnHandle {
 }
 
 describe('directCliRunner — injected-fake unit tests', () => {
-  test('claude build: argv, finalMessage, filesTouched from injected fakes', async () => {
+  test('claude build: argv, finalMessage, and no files claimed', async () => {
     let capturedArgv: string[] = [];
 
     const runner = directCliRunner({
@@ -25,7 +25,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
         capturedArgv = [...argv];
         return resolvedHandle('built it', 0);
       },
-      changedFiles: async () => ['src/x.ts'],
     });
 
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
@@ -33,7 +32,7 @@ describe('directCliRunner — injected-fake unit tests', () => {
     const result = await worker.wait();
 
     expect(result.finalMessage).toBe('built it');
-    expect(result.filesTouched).toEqual(['src/x.ts']);
+    expect(result.filesTouched).toEqual([]);
     expect(result.reason).toBe('stop');
     expect(result.telemetry).toEqual({});
     expect(capturedArgv).toEqual([
@@ -55,7 +54,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
         capturedArgv = [...argv];
         return resolvedHandle(`Some preamble.\n${auditBlock}\nSome epilogue.`, 0);
       },
-      changedFiles: async () => [],
     });
 
     const worker = await runner.spawnWorker({ provider: 'codex', cwd: '/tmp/x' });
@@ -80,7 +78,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
         capturedArgv = [...argv];
         return resolvedHandle('ok', 0);
       },
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ cwd: '/tmp/x' });
     await worker.send('build something');
@@ -98,7 +95,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
         capturedArgv = [...argv];
         return resolvedHandle('ok', 0);
       },
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({
       provider: 'claude',
@@ -115,7 +111,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
   test('nonzero exit maps reason to dead', async () => {
     const runner = directCliRunner({
       spawn: () => resolvedHandle('fatal: something went wrong', 1),
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await worker.send('do it');
@@ -129,7 +124,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
   test('unsupported provider throws a clear Error', async () => {
     const runner = directCliRunner({
       spawn: () => resolvedHandle('', 0),
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'gemini', cwd: '/tmp/x' });
     await worker.send('do it');
@@ -158,7 +152,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
 
     const runner = directCliRunner({
       spawn: () => handle,
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await worker.send('hang forever');
@@ -189,7 +182,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
 
     const runner = directCliRunner({
       spawn: () => handle,
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await worker.send('long build');
@@ -204,7 +196,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
   test('kill() before/after a completed wait resolves without error', async () => {
     const runner = directCliRunner({
       spawn: () => resolvedHandle('done', 0),
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await expect(worker.kill()).resolves.toBeUndefined(); // nothing in flight
@@ -216,7 +207,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
   test('a second send throws WorkerSeamError — single-turn by contract', async () => {
     const runner = directCliRunner({
       spawn: () => resolvedHandle('ok', 0),
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await worker.send('turn one');
@@ -230,7 +220,6 @@ describe('directCliRunner — injected-fake unit tests', () => {
       spawn: () => {
         throw new Error('ENOENT: no such file or directory, open claude');
       },
-      changedFiles: async () => [],
     });
     const worker = await runner.spawnWorker({ provider: 'claude', cwd: '/tmp/x' });
     await worker.send('do it');

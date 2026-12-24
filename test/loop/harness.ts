@@ -105,6 +105,8 @@ export function stop(over: Partial<WorkerResult> = {}): WorkerResult {
 export class InMemoryGit {
   stagedDiffs = new Map<string, string>();
   stagedNumstats = new Map<string, { file: string; added: number; deleted: number }[]>();
+  // Paths committed in the worktree since it was isolated (the red seal).
+  readonly sealed = new Map<string, string[]>();
   // branch/ref name → sha
   readonly refs = new Map<string, string>();
   // branch → last commit message (receipt-trailer assertions, §D), and every
@@ -423,9 +425,10 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
   }
 
   const isolate: IsolateSeam = {
-    async isolate(node: Node, baseRefs): Promise<Isolation> {
-      log.push('isolate', node.id, baseRefs.join(','));
-      for (const ref of baseRefs) {
+    async isolate(node: Node, start): Promise<Isolation> {
+      const refs = [...start.base, ...(start.work !== undefined ? [start.work] : [])];
+      log.push('isolate', node.id, refs.join(','));
+      for (const ref of refs) {
         if (opts.badRefs?.has(ref)) {
           throw new IsolateCatastrophicError(ref, 'bad ref (harness)');
         }
@@ -462,6 +465,7 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
       if (plotplot !== undefined) git.friction.set(cwd, { ...plotplot });
       return {
         cwd,
+        base: `base:${cwd}`,
         conflictFiles,
         async dispose() {
           log.push('dispose-start', node.id, cwd);
@@ -588,10 +592,14 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
       log.push('restoreTree', undefined, cwd);
       return restored;
     },
-    async stagedDiff(cwd): Promise<string> {
+    // The index and every commit made in the tree since it was isolated (D61).
+    async changedSince(cwd): Promise<string[]> {
+      return [...new Set([...(git.sealed.get(cwd) ?? []), ...(git.index.get(cwd) ?? [])])];
+    },
+    async diffSince(cwd): Promise<string> {
       return git.stagedDiffs.get(cwd) ?? '';
     },
-    async stagedNumstat(cwd) {
+    async numstatSince(cwd) {
       return git.stagedNumstats.get(cwd) ?? [];
     },
     // The phase seal (D13): a commit on the detached HEAD — no branch moves,
@@ -602,6 +610,7 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
       const stat = git.statOf(cwd);
       if (stat !== null) git.commitStats.set(sha, stat);
       git.commitTrees.set(sha, new Map(git.staged.get(cwd) ?? []));
+      git.sealed.set(cwd, [...(git.sealed.get(cwd) ?? []), ...(git.index.get(cwd) ?? [])]);
       git.staged.delete(cwd);
       git.index.delete(cwd);
       log.push('commit', undefined, `${cwd}:${sha}`);

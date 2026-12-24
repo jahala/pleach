@@ -120,7 +120,7 @@ async function journalEvents(): Promise<Record<string, unknown>[]> {
 // ledger: D21
 test('snapshot records the index and working tree on a branch; no hook runs; HEAD stays', async () => {
   const seam = createIsolateSeam(exec, repo);
-  const iso = await seam.isolate(NODE, [base]);
+  const iso = await seam.isolate(NODE, { base: [base] });
   try {
     const trace = await refuseEverything();
     await writeFile(join(iso.cwd, 'init.txt'), 'rewritten by the worker\n');
@@ -160,7 +160,7 @@ test('snapshot records the index and working tree on a branch; no hook runs; HEA
 // ledger: D21
 test('quarantineTree keeps a failed tree in a repository that refuses every commit', async () => {
   const deps = cliDeps();
-  const iso = await deps.isolate.isolate(NODE, [base]);
+  const iso = await deps.isolate.isolate(NODE, { base: [base] });
   try {
     await refuseEverything();
     await writeFile(join(iso.cwd, 'partial.txt'), 'half-done\n');
@@ -195,7 +195,7 @@ test("a quarantine branch checked out in the owner's worktree is never moved; th
   await gitIn(repo, 'branch', `quarantine/${ID}`, base);
   await gitIn(repo, 'worktree', 'add', ownerTree, `quarantine/${ID}`);
   const deps = cliDeps();
-  const iso = await deps.isolate.isolate(NODE, [base]);
+  const iso = await deps.isolate.isolate(NODE, { base: [base] });
   try {
     await refuseEverything();
     await writeFile(join(iso.cwd, 'partial.txt'), 'half-done again\n');

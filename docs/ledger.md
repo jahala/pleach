@@ -665,10 +665,47 @@ checkpoint but have different lifetimes and trust domains.**
   The journal already carried the tails. Tests: `test/unit/narrate.test.ts`,
   `test/loop/land-gate.test.ts`, `test/e2e/land.test.ts`.
 
+- **D59 ⚠ [audit] One throw from the ledger ended the whole run.** Found in the 2026-12-24 audit. A
+  node's promise was said never to reject, and settling sat outside its guard: a ledger that threw on
+  one node's verdict rejected the run while other workers were live, their trees neither kept nor
+  removed. On a done verdict the commit was published and its receipt never written, so the hash in
+  the commit's trailer resolved to nothing. **Fix:** every verdict goes to the ledger through
+  `emitOrJournal`, which journals `ledger-failed` and lets the node settle: a published commit keeps
+  its receipt and counts as failed, so the next run builds it again. When the run itself cannot go on
+  (the journal refuses a line), it launches nothing more, stops the workers that are out, waits for
+  their trees to settle, and then reports the error. Tests: `test/loop/ledger-refuses.test.ts`.
+- **D60 ⛔ [audit] A verified commit could lack files its gates had judged.** Found in the 2026-12-24
+  audit. git quotes a file name holding a space, a quote or a non-ASCII letter in its line output.
+  pleach read those lines, and staging dropped the quoted name as a path that no longer existed. The
+  gates ran over the working tree, which had the file, and the published commit did not. **Fix:**
+  every path the seam reads is NUL-separated (`-z`) and read from stdout alone, and staging hands git
+  literal paths on stdin, so `[id].tsx` names a file and not a pattern. `directCliRunner` no longer
+  runs its own copy of the scan. Tests: `test/integration/paths-verbatim.test.ts`.
+- **D61 ⛔ [audit] The gate-integrity and hygiene rules missed whatever was already committed.** Found
+  in the 2026-12-24 audit; reopens SEC4a. Both read the staged set, so an audit script the builder
+  rewrote and committed itself, one sealed in the red phase, or one left in a resumed quarantine was
+  never seen, and the auditor ran the builder's own gate. A credential committed the same way
+  published. **Fix:** a tree starts from `{ base, work }`: the verified refs, then the node's own
+  earlier work on top. `Isolation.base` names the commit holding the first alone, and both rules judge
+  everything since it. `pleach audit` applies the same check. Tests:
+  `test/integration/gate-tamper-committed.test.ts`, `test/loop/resume-quarantine.test.ts`.
+- **D62 ◦ [audit] A worktree that could not be made left its folder behind.** Found in the 2026-12-24
+  audit. `isolate` makes a folder and then asks git for a worktree in it; when git refused, the folder
+  stayed. **Fix:** it is removed before the error leaves. Test:
+  `test/integration/paths-verbatim.test.ts`.
+
+- **D63 ⚠ [ci] On Bun 1.5 a run could exit in the middle, its lock and worktree left behind.** Found by
+  the 2026-12-24 pull request's own CI, which had moved to Bun 1.5.0 unannounced. A runtime ends a
+  process once nothing is scheduled in it, and a worker's wait may be only a promise: a runner written
+  in-process holds no handle, so the run exited with code 13 before its signal handler or its settle
+  could run. **Fix:** `main.ts` keeps the process alive until the verb answers. `packageManager` in
+  `package.json` pins the Bun that CI installs. Test: `test/e2e/nothing-is-lost.test.ts` (red on Bun
+  1.5 before the fix).
+
 ### Verified-sound (attacks refuted — do not relitigate)
 
 `--detach` fan-out (two detached worktrees at one commit are legal); the closed-add-then-dispose-inside-
-the-inflight-promise ordering (single-process); `Promise.race` never sees a rejection; the semaphore;
+the-inflight-promise ordering (single-process); `Promise.race` never sees a rejection (since refuted, D59); the semaphore;
 the cross-provider audit blocking worker-forged audit reports; **zero schema drift** (the drift-guard test
 mechanically pins `plan.ts` to spec §1 byte-for-byte, `.prefault({})` included). Also ahead of schedule:
 **`tend audit` is fully built** (`src/cli/audit.ts` in missoula/tend — not a pleach path; pleach's

@@ -29,8 +29,20 @@ export type ExecFn = (
   },
 ) => Promise<ExecResult>;
 
+// Where a node's tree starts. `base` is verified work: the first ref is checked
+// out and the rest are merged onto it. `work` is the node's own earlier work
+// (a quarantined tree it resumes, or the branch it rebuilds), merged last, so
+// the line between what the node was given and what its builders did is kept.
+export interface IsolateStart {
+  base: readonly string[];
+  work?: string;
+}
+
 export interface Isolation {
   cwd: string;
+  // The commit holding `start.base` alone. Everything after it, committed or
+  // not, is the builders' and is what the gates judge (D61).
+  base: string;
   // Files left with conflict markers by the dep merges — fed into the node's
   // prompt so the worker knows the integration work it owes (ledger B3/C1).
   conflictFiles: string[];
@@ -54,10 +66,10 @@ export interface LandStack {
 }
 
 export interface IsolateSeam {
-  // Detached worktree at baseRefs[0] with the rest merged in. Normal conflicts
+  // Detached worktree at `start.base` with `start.work` merged on top. Normal conflicts
   // are KEPT (markers + conflictFiles); a catastrophic merge (bad ref,
   // unrelated histories) self-cleans and throws IsolateCatastrophicError.
-  isolate(node: Node, baseRefs: readonly string[]): Promise<Isolation>;
+  isolate(node: Node, start: IsolateStart): Promise<Isolation>;
   // Paths (relative to cwd) of tracked-or-staged files containing conflict
   // markers. Empty array = the marker gate passes (ledger C1).
   scanMarkers(cwd: string): Promise<string[]>;
@@ -82,10 +94,17 @@ export interface IsolateSeam {
   readBlocked(cwd: string): Promise<string | null>;
   // Scoped staging — only the given paths, never `git add -A` (ledger S1).
   stage(cwd: string, files: readonly string[]): Promise<void>;
-  // The staged diff's text and per-file numstat — the hygiene gate's raw
-  // material (§E). Read-only; called after scoped staging.
-  stagedDiff(cwd: string): Promise<string>;
-  stagedNumstat(cwd: string): Promise<{ file: string; added: number; deleted: number }[]>;
+  // What the index holds against `base` (an Isolation's own), so work already
+  // committed in the tree is judged with the rest (D61): the paths, a rename
+  // counted under both names; the diff text; the per-file line counts. The raw
+  // material of the hygiene gate (§E) and the gate-integrity rule (SEC4a).
+  // Read-only; called after scoped staging.
+  changedSince(cwd: string, base: string): Promise<string[]>;
+  diffSince(cwd: string, base: string): Promise<string>;
+  numstatSince(
+    cwd: string,
+    base: string,
+  ): Promise<{ file: string; added: number; deleted: number }[]>;
   // The paths the index holds against HEAD after staging (D19) — what the
   // close will commit, which is not always what staging was handed: a path a
   // worker names but never changed stages nothing. The receipt counts this.

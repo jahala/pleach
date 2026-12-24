@@ -43,11 +43,6 @@ export interface SpawnHandle {
 export interface DirectCliOpts {
   /** Spawn a subprocess. Defaults to a thin Bun.spawn wrapper. */
   spawn?: (argv: string[], cwd: string, env?: Record<string, string>) => SpawnHandle;
-  /**
-   * List files changed in `cwd` since the last commit (the filesTouched hint).
-   * Defaults to `git diff --name-only HEAD` plus untracked-unignored files.
-   */
-  changedFiles?: (cwd: string) => Promise<string[]>;
 }
 
 function buildArgv(provider: string | undefined, prompt: string, model: string | undefined) {
@@ -94,32 +89,10 @@ function defaultSpawn(argv: string[], cwd: string, env?: Record<string, string>)
   };
 }
 
-async function defaultChangedFiles(cwd: string): Promise<string[]> {
-  const diffProc = Bun.spawn(['git', '-C', cwd, 'diff', '--name-only', 'HEAD'], {
-    stdout: 'pipe',
-    stderr: 'inherit',
-  });
-  const diffOut = await new Response(diffProc.stdout).text();
-  await diffProc.exited;
-
-  const untrackedProc = Bun.spawn(
-    ['git', '-C', cwd, 'ls-files', '--others', '--exclude-standard'],
-    {
-      stdout: 'pipe',
-      stderr: 'inherit',
-    },
-  );
-  const untrackedOut = await new Response(untrackedProc.stdout).text();
-  await untrackedProc.exited;
-
-  return [...diffOut.split('\n'), ...untrackedOut.split('\n')].map((f) => f.trim()).filter(Boolean);
-}
-
 // ── directCliRunner — the exported factory ───────────────────────────────────
 
 export function directCliRunner(opts: DirectCliOpts = {}): RunnerSeam {
   const spawn = opts.spawn ?? defaultSpawn;
-  const getChangedFiles = opts.changedFiles ?? defaultChangedFiles;
 
   return {
     spawnWorker: async (spec): Promise<Worker> => {
@@ -183,7 +156,6 @@ export function directCliRunner(opts: DirectCliOpts = {}): RunnerSeam {
           signal?.removeEventListener('abort', onAbort);
           inFlight = null;
 
-          const filesTouched = await getChangedFiles(spec.cwd);
           const reason: WorkerResult['reason'] = timedOut
             ? 'timeout'
             : exitCode === 0
@@ -192,7 +164,8 @@ export function directCliRunner(opts: DirectCliOpts = {}): RunnerSeam {
 
           return {
             finalMessage,
-            filesTouched,
+            // A print-mode CLI reports no files; the loop reads them from git.
+            filesTouched: [],
             reason,
             exitCode,
             telemetry: {},

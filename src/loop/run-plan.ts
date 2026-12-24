@@ -21,7 +21,7 @@ import type { Redaction } from '../core/redact.ts';
 import { mergeReloadedPlan, planFingerprint } from '../core/reload.ts';
 import { computeRunScope, onlyIds } from '../core/scope.ts';
 import { DEFAULT_WORKER_PROVIDER, validatePlan } from '../core/validate.ts';
-import type { ArtifactKind, ConductorDeps, Isolation, RunSummary } from './deps.ts';
+import type { ArtifactKind, ConductorDeps, IsolateStart, Isolation, RunSummary } from './deps.ts';
 import { patchRefs } from './receipt-patch.ts';
 import { outputTail, type ResumedFrom, type RunNodeResult, runNode } from './run-node.ts';
 
@@ -95,7 +95,7 @@ export interface RunPlanOpts {
 
 export const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes (binding prose).
 const FALLBACK_CONCURRENCY = 1; // conservative when no cap is supplied.
-const ROOT_BASE_REF = 'HEAD'; // a node with no needs isolates from repo HEAD.
+export const ROOT_BASE_REF = 'HEAD'; // a node with no needs isolates from repo HEAD.
 
 export async function runPlan(
   plan: Plan,
@@ -263,6 +263,11 @@ async function runUnderLock(
   // Failed nodes whose evidence was preserved on quarantine/<id> before dispose.
   const quarantined = new Set<string>();
   const inflight = new Map<string, Promise<void>>();
+  // Raised when the run itself cannot go on (D59), so the workers still out are
+  // stopped and their trees settle before the error leaves.
+  const halt = new AbortController();
+  const signal =
+    opts.signal === undefined ? halt.signal : AbortSignal.any([opts.signal, halt.signal]);
 
   // A node is schedulable when pending, not yet failed/blocked/aborted/partial/
   // inflight, and all its needs — plus every group member it rebuilds after
@@ -372,7 +377,7 @@ async function runUnderLock(
   }
 
   // Run one node to its terminal effect on closed/failed/partial/blocked/aborted.
-  // Never rejects.
+  // Rejects only when the run itself cannot go on: the journal refused a line.
   async function runOne(node: Node): Promise<void> {
     const onto = rebuildOnto.get(node.id);
     // A rebuild stands on the stack, never on a quarantine — the node was
@@ -389,7 +394,7 @@ async function runUnderLock(
         rebuildRedSealedAt = redSealedAt;
       }
     }
-    const baseRefs = baseRefsFor(
+    const start = isolateStartFor(
       node,
       baseRefForClosed,
       resumed?.sha,
@@ -407,9 +412,9 @@ async function runUnderLock(
     let spawned = false;
     let outcome: RunNodeResult;
     try {
-      outcome = await runNode(node, baseRefs, deps, {
+      outcome = await runNode(node, start, deps, {
         defaultTimeoutMs: opts.defaultTimeoutMs,
-        signal: opts.signal,
+        signal,
         idleMs: opts.idleMs,
         ...(opts.providerBackoffMs !== undefined
           ? { providerBackoffMs: opts.providerBackoffMs }
@@ -725,7 +730,7 @@ async function runUnderLock(
       } else {
         failed.add(node.id);
       }
-      await deps.ledger.emitVerdict(verdict, plan.source);
+      await emitOrJournal(deps, verdict, plan.source);
       const receipt = mintReceipt(
         buildFacts(
           currentPlan,
@@ -770,34 +775,27 @@ async function runUnderLock(
     };
     // A1 dual close: audit nodes defer to tend; non-audit nodes the conductor
     // closes itself (tend has nothing to decide). Both commit first (B2).
-    const decision = await deps.ledger
-      .emitVerdict(closingVerdict, plan.source)
-      .catch(() => undefined);
+    const decision = await emitOrJournal(deps, closingVerdict, plan.source);
 
-    // Before the tree goes. A close the ledger never took writes no receipt, so
-    // it keeps nothing either — there would be no receipt to name the file.
-    const artifacts =
-      decision !== undefined
-        ? await keepArtifactsOrJournal(node, iso, outcome, receipt)
-        : undefined;
-
+    // Before the tree goes.
+    const artifacts = await keepArtifactsOrJournal(node, iso, outcome, receipt);
     await disposeOrJournal(deps, iso, node.id);
 
-    if (decision === undefined) {
-      failed.add(node.id);
-      await deps.journal.append({ event: 'gate-fail', node: node.id, gate: 'commit' });
-      await deps.ledger.emitVerdict({ ...verdict, status: 'failed' }, plan.source);
-      return;
-    }
-
     // The receipt file is written whenever the mint's trailer reached a
-    // published commit — even when tend declines the close (partial), the
-    // pinned hash must stay resolvable to its facts.
+    // published commit — even when the ledger declines the close (partial) or
+    // never took it (D59), the pinned hash must stay resolvable to its facts.
     await writeReceiptOrJournal(deps, node.id, {
       ...receipt,
       refs: { diffRef: sha, ...patch },
       ...(artifacts !== undefined ? { artifacts } : {}),
     });
+
+    // The commit is published and no ledger holds it: the next run builds the
+    // node again, so this one does not count it closed.
+    if (decision === undefined) {
+      failed.add(node.id);
+      return;
+    }
 
     const shouldClose = node.accept.audit ? decision.closed : true;
     if (shouldClose) {
@@ -888,30 +886,41 @@ async function runUnderLock(
   }
 
   // ── scheduler loop ──────────────────────────────────────────────────────────
-  for (;;) {
-    // Re-read the plan before this launch decision (issue #70): a conductor can
-    // recast an auditor or correct a prompt on a node that has not started
-    // without an abort. The shape is invariant, so the scheduler's id-keyed
-    // state stays valid; only node content and the cap move.
-    await reloadPlanIfChanged();
-    // An abort stops NEW launches; in-flight nodes settle (their waits are
-    // interrupted by the same signal) so evidence and teardown still happen.
-    while (inflight.size < maxConcurrency && opts.signal?.aborted !== true) {
-      const next = ready().find((n) => !inflight.has(n.id));
-      if (!next) break;
-      // The drain (D16) is decided HERE, in the same tick as the close that
-      // made this node ready — read fresh per launch, never cached at the top
-      // of the run, because that tick is exactly where an operator's `pleach
-      // stop` used to lose the race and spawn a worker only to kill it (#67).
-      // It gates the launch and nothing else: what is already in flight is
-      // carried to its own close.
-      if (await deps.lock.stopRequested(opts.repoRoot, plan.source)) break;
-      started.add(next.id);
-      const promise = runOne(next).finally(() => inflight.delete(next.id));
-      inflight.set(next.id, promise);
+  async function schedule(): Promise<void> {
+    for (;;) {
+      // Re-read the plan before this launch decision (issue #70): a conductor can
+      // recast an auditor or correct a prompt on a node that has not started
+      // without an abort. The shape is invariant, so the scheduler's id-keyed
+      // state stays valid; only node content and the cap move.
+      await reloadPlanIfChanged();
+      // An abort stops NEW launches; in-flight nodes settle (their waits are
+      // interrupted by the same signal) so evidence and teardown still happen.
+      while (inflight.size < maxConcurrency && opts.signal?.aborted !== true) {
+        const next = ready().find((n) => !inflight.has(n.id));
+        if (!next) break;
+        // The drain (D16) is decided HERE, in the same tick as the close that
+        // made this node ready — read fresh per launch, never cached at the top
+        // of the run, because that tick is exactly where an operator's `pleach
+        // stop` used to lose the race and spawn a worker only to kill it (#67).
+        // It gates the launch and nothing else: what is already in flight is
+        // carried to its own close.
+        if (await deps.lock.stopRequested(opts.repoRoot, plan.source)) break;
+        started.add(next.id);
+        const promise = runOne(next).finally(() => inflight.delete(next.id));
+        inflight.set(next.id, promise);
+      }
+      if (inflight.size === 0) break;
+      await Promise.race(inflight.values());
     }
-    if (inflight.size === 0) break;
-    await Promise.race(inflight.values());
+  }
+  try {
+    await schedule();
+  } catch (err) {
+    // The run's own machinery failed. Nothing more launches, and no worker or
+    // tree is left running behind the error (D59).
+    halt.abort();
+    await Promise.allSettled(inflight.values());
+    throw err;
   }
   if (opts.signal?.aborted === true) {
     await deps.journal.append({ event: 'run-aborted' });
@@ -979,6 +988,27 @@ async function runUnderLock(
   }
   await copyRunJournalOrJournal(deps, runId, journalCopy);
   return summary;
+}
+
+// Tell the ledger, or say in the journal that it would not hear (D59). The
+// ledger is somebody else's process: a throw from it is a fact about this one
+// verdict, never a reason to end the run. Undefined means it holds nothing.
+export async function emitOrJournal(
+  deps: ConductorDeps,
+  verdict: Verdict,
+  source: string,
+): Promise<{ closed: boolean } | undefined> {
+  try {
+    return await deps.ledger.emitVerdict(verdict, source);
+  } catch (err) {
+    await deps.journal.append({
+      event: 'ledger-failed',
+      node: verdict.node,
+      status: verdict.status,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+    return undefined;
+  }
 }
 
 // §D acceptance-evolution invalidation: a close was verified against the
@@ -1282,33 +1312,34 @@ function sealsRed(node: Node, index: number): boolean {
   return 'phases' in node.work && node.work.phases[index]?.phase === 'red';
 }
 
-// A node's isolate base refs: baseRefs[0] is the checkout, the rest merge onto
-// it. The resolved ref of each closed need, in order; a node with no needs
-// isolates from repo HEAD. A resumed node (D17) checks out the quarantined tree
-// instead and merges the same dependencies onto it — the tree already descends
-// from HEAD, so there is nothing to put behind it. A rebuilt node (issue #116)
-// checks out the stack commit and merges its needs; a worker node also merges
-// its own previous verified branch last (the markers are what the worker
-// integrates), while `--fresh` skips that own-branch merge. issue #175: a
-// rebuilt node that shares its stack with earlier group members also merges
-// their newly rebuilt `node/<id>` branches — in plan order — so one run rebuilds
-// the whole group and each later rebuild contains the earlier ones.
-function baseRefsFor(
+// Where a node's tree starts. The base is verified work alone: the resolved ref
+// of each closed need, in order, or repo HEAD for a node with none. A resumed
+// node (D17) then takes its quarantined tree on top. A rebuilt node (issue
+// #116) puts the stack commit first, then the newly rebuilt branches of the
+// group members before it, in plan order (issue #175), so one run rebuilds the
+// whole group; a worker node takes its own previous branch on top (the markers
+// are what the worker integrates), which `--fresh` and a command skip.
+function isolateStartFor(
   node: Node,
   baseRefForClosed: Map<string, string>,
   resumeSha?: string,
   rebuildOnto?: string,
   fresh?: boolean,
   rebuildAfter?: string[],
-): string[] {
-  const merged = node.needs.map((d) => baseRefForClosed.get(d) ?? `node/${d}`);
-  if (resumeSha !== undefined) return [resumeSha, ...merged];
+): IsolateStart {
+  const needs = node.needs.map((d) => baseRefForClosed.get(d) ?? `node/${d}`);
   if (rebuildOnto !== undefined) {
-    const mergeOwn = fresh !== true && !('command' in node.work);
     const predecessors = (rebuildAfter ?? []).map((p) => `node/${p}`);
-    return [rebuildOnto, ...predecessors, ...merged, ...(mergeOwn ? [`node/${node.id}`] : [])];
+    const mergeOwn = fresh !== true && !('command' in node.work);
+    return {
+      base: [rebuildOnto, ...predecessors, ...needs],
+      ...(mergeOwn ? { work: `node/${node.id}` } : {}),
+    };
   }
-  return merged.length === 0 ? [ROOT_BASE_REF] : merged;
+  return {
+    base: needs.length === 0 ? [ROOT_BASE_REF] : needs,
+    ...(resumeSha !== undefined ? { work: resumeSha } : {}),
+  };
 }
 
 // What a refusal said, in its own words: a gate's evidence, or git's — the exit

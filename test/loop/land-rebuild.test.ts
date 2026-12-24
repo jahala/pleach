@@ -27,9 +27,9 @@ const OLD = 'cd34'.repeat(10);
 function bases(h: Harness): string[][] {
   const seen: string[][] = [];
   const inner = h.deps.isolate.isolate;
-  h.deps.isolate.isolate = (node, baseRefs) => {
-    seen.push([...baseRefs]);
-    return inner(node, baseRefs);
+  h.deps.isolate.isolate = (node, start) => {
+    seen.push([...start.base, ...(start.work !== undefined ? [start.work] : [])]);
+    return inner(node, start);
   };
   return seen;
 }

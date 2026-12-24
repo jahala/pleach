@@ -124,7 +124,9 @@ describe('the loop over the contract (D23)', () => {
       waitScript: (ctx) => (ctx.role === 'build' && ctx.spawnIndex === 0 ? provider : stop()),
     });
 
-    const r = await runNode(makeNode({ id: 'n' }), ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(makeNode({ id: 'n' }), { base: ['base'] }, h.deps, {
+      defaultTimeoutMs: DEF,
+    });
 
     expect(r.verdict.status).toBe('done');
     // A provider error does not spend an attempt (issue #151): the re-run is
@@ -151,7 +153,9 @@ describe('the loop over the contract (D23)', () => {
     });
 
     // Two attempts allowed: a terminal end spends only the first.
-    const r = await runNode(makeNode({ id: 'n' }), ['base'], h.deps, { defaultTimeoutMs: DEF });
+    const r = await runNode(makeNode({ id: 'n' }), { base: ['base'] }, h.deps, {
+      defaultTimeoutMs: DEF,
+    });
 
     expect(r.verdict.status).toBe('failed');
     expect(r.verdict.attempts).toBe(1);

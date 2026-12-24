@@ -136,6 +136,8 @@ export function narrateEvent(e: Record<string, unknown>): string | null {
       return `✓ ${s(e.node)}: rebuilt on the landed stack — the conflict pin is cleared`;
     case 'not-closed':
       return `${s(e.node)}: ledger declined to close — local branch written, not verified`;
+    case 'ledger-failed':
+      return `✗ ${s(e.node)}: the ledger could not take its verdict (${s(e.detail)})`;
     case 'quarantined':
       return `${s(e.node)}: unfinished or failed work kept on ${s(e.branch)} for inspection`;
     case 'handback-read-failed':

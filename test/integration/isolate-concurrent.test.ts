@@ -29,7 +29,9 @@ test('eight nodes isolating at once in a fresh repository all get a tree', async
     const repo = await createRepo();
     try {
       const seam = createIsolateSeam(exec, repo.path);
-      const results = await Promise.allSettled(NODES.map((node) => seam.isolate(node, ['HEAD'])));
+      const results = await Promise.allSettled(
+        NODES.map((node) => seam.isolate(node, { base: ['HEAD'] })),
+      );
       for (const r of results) {
         if (r.status === 'rejected') failures.push(String(r.reason));
         else await r.value.dispose();

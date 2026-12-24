@@ -12,38 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IsolateCatastrophicError } from '../../src/core/errors.ts';
 import type { ExecFn } from '../../src/loop/deps.ts';
+import { exec } from '../../src/seams/exec.ts';
 import { createIsolateSeam } from '../../src/seams/isolate.ts';
 
 // ── Local ExecFn (Bun.spawn arg-arrays) ────────────────────────────────────
-const execLocal: ExecFn = async (argv, { cwd, timeoutMs, env }) => {
-  const proc = Bun.spawn(argv as string[], {
-    cwd,
-    env: env ? { ...process.env, ...env } : process.env,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-
-  let killed = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  if (timeoutMs !== undefined) {
-    timer = setTimeout(() => {
-      killed = true;
-      proc.kill();
-    }, timeoutMs);
-  }
-
-  const [stdoutBuf, stderrBuf] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
-  const exitCode = await proc.exited;
-  if (timer !== undefined) clearTimeout(timer);
-  return {
-    output: stdoutBuf + stderrBuf,
-    stdout: stdoutBuf,
-    exitCode: killed ? 1 : exitCode,
-  };
-};
 
 // ── Git repo helpers ────────────────────────────────────────────────────────
 
@@ -53,7 +25,7 @@ interface Repo {
 }
 
 async function gitIn(repoPath: string, ...args: string[]): Promise<string> {
-  const r = await execLocal(['git', '-C', repoPath, ...args], { cwd: repoPath });
+  const r = await exec(['git', '-C', repoPath, ...args], { cwd: repoPath });
   if (r.exitCode !== 0) {
     throw new Error(`git -C ${repoPath} ${args.join(' ')} exited ${r.exitCode}:\n${r.output}`);
   }
@@ -62,7 +34,7 @@ async function gitIn(repoPath: string, ...args: string[]): Promise<string> {
 
 async function createRepo(): Promise<Repo> {
   const path = await mkdtemp(join(tmpdir(), 'pleach-test-'));
-  await execLocal(['git', 'init', path], { cwd: tmpdir() });
+  await exec(['git', 'init', path], { cwd: tmpdir() });
   await gitIn(path, 'config', 'user.email', 'test@pleach.test');
   await gitIn(path, 'config', 'user.name', 'Pleach Test');
 
@@ -92,7 +64,7 @@ async function makeBranch(
   await gitIn(repoPath, 'add', '-A');
   await gitIn(repoPath, 'commit', '-m', `branch ${branch}`);
   // Return to default branch (master or main)
-  const branches = await execLocal(['git', '-C', repoPath, 'branch'], { cwd: repoPath });
+  const branches = await exec(['git', '-C', repoPath, 'branch'], { cwd: repoPath });
   const defaultBranch = branches.output.includes('master') ? 'master' : 'main';
   await gitIn(repoPath, 'checkout', defaultBranch);
 }
@@ -105,19 +77,19 @@ test('spec: fan-out — two concurrent isolates off one ref succeed without conf
   const repo = await createRepo();
   try {
     await makeBranch(repo.path, 'node/A-fanout', { 'fanout.txt': 'fanout content\n' });
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
 
     const nodeA = { id: 'A-fanout', needs: [], work: { prompt: 'x' } } as never;
     const nodeB = { id: 'B-fanout', needs: [], work: { prompt: 'x' } } as never;
 
     const [isoA, isoB] = await Promise.all([
-      seam.isolate(nodeA, ['node/A-fanout']),
-      seam.isolate(nodeB, ['node/A-fanout']),
+      seam.isolate(nodeA, { base: ['node/A-fanout'] }),
+      seam.isolate(nodeB, { base: ['node/A-fanout'] }),
     ]);
 
     // Both must have the file from node/A-fanout
-    const { exitCode: ea } = await execLocal(['test', '-f', 'fanout.txt'], { cwd: isoA.cwd });
-    const { exitCode: eb } = await execLocal(['test', '-f', 'fanout.txt'], { cwd: isoB.cwd });
+    const { exitCode: ea } = await exec(['test', '-f', 'fanout.txt'], { cwd: isoA.cwd });
+    const { exitCode: eb } = await exec(['test', '-f', 'fanout.txt'], { cwd: isoB.cwd });
     expect(ea).toBe(0);
     expect(eb).toBe(0);
 
@@ -142,7 +114,7 @@ test('ledger: B3/C1 — join-with-conflict keeps markers, conflictFiles populate
     await gitIn(repo.path, 'commit', '-m', 'A version');
 
     const defaultBranch = (
-      await execLocal(['git', '-C', repo.path, 'branch'], { cwd: repo.path })
+      await exec(['git', '-C', repo.path, 'branch'], { cwd: repo.path })
     ).output.includes('master')
       ? 'master'
       : 'main';
@@ -155,10 +127,10 @@ test('ledger: B3/C1 — join-with-conflict keeps markers, conflictFiles populate
     await gitIn(repo.path, 'commit', '-m', 'B version');
     await gitIn(repo.path, 'checkout', defaultBranch);
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'conflict-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/conflict-A', 'node/conflict-B']);
+    const iso = await seam.isolate(node, { base: ['node/conflict-A', 'node/conflict-B'] });
 
     expect(iso.conflictFiles).toContain('shared.txt');
     const content = await Bun.file(join(iso.cwd, 'shared.txt')).text();
@@ -177,14 +149,14 @@ test('spec: clean join — disjoint files, empty conflictFiles', async () => {
     await makeBranch(repo.path, 'node/clean-A', { 'fileA.txt': 'content A\n' });
     await makeBranch(repo.path, 'node/clean-B', { 'fileB.txt': 'content B\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'clean-join', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/clean-A', 'node/clean-B']);
+    const iso = await seam.isolate(node, { base: ['node/clean-A', 'node/clean-B'] });
 
     expect(iso.conflictFiles).toEqual([]);
-    const { exitCode: ea } = await execLocal(['test', '-f', 'fileA.txt'], { cwd: iso.cwd });
-    const { exitCode: eb } = await execLocal(['test', '-f', 'fileB.txt'], { cwd: iso.cwd });
+    const { exitCode: ea } = await exec(['test', '-f', 'fileA.txt'], { cwd: iso.cwd });
+    const { exitCode: eb } = await exec(['test', '-f', 'fileB.txt'], { cwd: iso.cwd });
     expect(ea).toBe(0);
     expect(eb).toBe(0);
 
@@ -200,18 +172,17 @@ test('ledger: B1 — missing non-first ref → IsolateCatastrophicError, no left
   try {
     await makeBranch(repo.path, 'node/exist-ref', { 'exist.txt': 'exists\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'missing-ref', needs: [], work: { prompt: 'x' } } as never;
 
     await expect(
-      seam.isolate(node, ['node/exist-ref', 'node/ghost-does-not-exist']),
+      seam.isolate(node, { base: ['node/exist-ref', 'node/ghost-does-not-exist'] }),
     ).rejects.toThrow(IsolateCatastrophicError);
 
     // No leftover worktrees in THIS repo (each test has its own repo)
-    const { output } = await execLocal(
-      ['git', '-C', repo.path, 'worktree', 'list', '--porcelain'],
-      { cwd: repo.path },
-    );
+    const { output } = await exec(['git', '-C', repo.path, 'worktree', 'list', '--porcelain'], {
+      cwd: repo.path,
+    });
     // Only the main worktree should be listed (its path = repo.path)
     const worktreeLines = output.split('\n').filter((l) => l.startsWith('worktree '));
     expect(worktreeLines).toHaveLength(1);
@@ -231,7 +202,7 @@ test('ledger: C1 — scanMarkers returns conflicted file; clean after resolution
     await gitIn(repo.path, 'commit', '-m', 'scan A');
 
     const defaultBranch = (
-      await execLocal(['git', '-C', repo.path, 'branch'], { cwd: repo.path })
+      await exec(['git', '-C', repo.path, 'branch'], { cwd: repo.path })
     ).output.includes('master')
       ? 'master'
       : 'main';
@@ -243,10 +214,10 @@ test('ledger: C1 — scanMarkers returns conflicted file; clean after resolution
     await gitIn(repo.path, 'commit', '-m', 'scan B');
     await gitIn(repo.path, 'checkout', defaultBranch);
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'scan-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/scan-A', 'node/scan-B']);
+    const iso = await seam.isolate(node, { base: ['node/scan-A', 'node/scan-B'] });
 
     // Markers present in the committed (worktree HEAD) file — scanMarkers finds them
     const dirty = await seam.scanMarkers(iso.cwd);
@@ -269,10 +240,10 @@ test('ledger: S1 — scoped stage only commits the given files, not junk', async
   try {
     await makeBranch(repo.path, 'node/stage-base', { 'real.txt': 'real content\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'stage-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/stage-base']);
+    const iso = await seam.isolate(node, { base: ['node/stage-base'] });
 
     // Write a real change and junk (like node_modules-ish.txt)
     await writeFile(join(iso.cwd, 'real.txt'), 'real updated\n');
@@ -283,10 +254,9 @@ test('ledger: S1 — scoped stage only commits the given files, not junk', async
     await seam.commitBranch(iso.cwd, 'node/stage-result', 'scoped commit');
 
     // git show --stat must NOT contain junk file
-    const { output } = await execLocal(
-      ['git', '-C', iso.cwd, 'show', '--stat', '--format=', 'HEAD'],
-      { cwd: iso.cwd },
-    );
+    const { output } = await exec(['git', '-C', iso.cwd, 'show', '--stat', '--format=', 'HEAD'], {
+      cwd: iso.cwd,
+    });
     expect(output).not.toContain('node_modules-ish.txt');
     expect(output).toContain('real.txt');
 
@@ -307,9 +277,9 @@ test('stage: tolerates vanished untracked probes; still stages tracked deletions
       'doomed.txt': 'doomed\n',
     });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'ghost-node', needs: [], work: { prompt: 'x' } } as never;
-    const iso = await seam.isolate(node, ['node/ghost-base']);
+    const iso = await seam.isolate(node, { base: ['node/ghost-base'] });
 
     // The worker: adds a real file, deletes a tracked file; its probe file
     // (_realsmoke) was created and already deleted — never tracked.
@@ -319,10 +289,9 @@ test('stage: tolerates vanished untracked probes; still stages tracked deletions
     await seam.stage(iso.cwd, ['new.txt', 'doomed.txt', 'tests/_realsmoke.spec.ts']);
     await seam.commitBranch(iso.cwd, 'node/ghost-result', 'ghost-tolerant commit');
 
-    const { output } = await execLocal(
-      ['git', '-C', iso.cwd, 'show', '--stat', '--format=', 'HEAD'],
-      { cwd: iso.cwd },
-    );
+    const { output } = await exec(['git', '-C', iso.cwd, 'show', '--stat', '--format=', 'HEAD'], {
+      cwd: iso.cwd,
+    });
     expect(output).toContain('new.txt');
     expect(output).toContain('doomed.txt'); // the deletion is staged
     expect(output).not.toContain('_realsmoke');
@@ -339,10 +308,10 @@ test('ledger: B2 — commitBranch returns sha; allow-empty succeeds; refSha reso
   try {
     await makeBranch(repo.path, 'node/commit-base', { 'committed.txt': 'committed\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'commit-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/commit-base']);
+    const iso = await seam.isolate(node, { base: ['node/commit-base'] });
 
     // Stage something and commit
     await writeFile(join(iso.cwd, 'committed.txt'), 'updated\n');
@@ -373,10 +342,10 @@ test('ledger: D13 — commit seals on the detached HEAD; no branch moves; the cl
   try {
     await makeBranch(repo.path, 'node/seal-base', { 'seed.txt': 'seed\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'seal-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/seal-base']);
+    const iso = await seam.isolate(node, { base: ['node/seal-base'] });
     const refsBefore = await gitIn(repo.path, 'for-each-ref', '--format=%(refname) %(objectname)');
 
     // The red phase: a failing test, scoped-staged and sealed.
@@ -427,19 +396,18 @@ test('ledger: dispose — worktree removed; second dispose is a no-op', async ()
   try {
     await makeBranch(repo.path, 'node/dispose-base', { 'dispose.txt': 'bye\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'dispose-node', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/dispose-base']);
+    const iso = await seam.isolate(node, { base: ['node/dispose-base'] });
     const worktreePath = iso.cwd;
 
     await iso.dispose();
 
     // Should no longer be in worktree list
-    const { output } = await execLocal(
-      ['git', '-C', repo.path, 'worktree', 'list', '--porcelain'],
-      { cwd: repo.path },
-    );
+    const { output } = await exec(['git', '-C', repo.path, 'worktree', 'list', '--porcelain'], {
+      cwd: repo.path,
+    });
     expect(output).not.toContain(worktreePath);
 
     // Second dispose must not throw
@@ -476,10 +444,10 @@ test('dispose: tmpBase parent dir is removed after dispose', async () => {
   const repo = await createRepo();
   try {
     await makeBranch(repo.path, 'node/dispose-tmpbase', { 'f.txt': 'hi\n' });
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'dispose-tmpbase', needs: [], work: { prompt: 'x' } } as never;
 
-    const iso = await seam.isolate(node, ['node/dispose-tmpbase']);
+    const iso = await seam.isolate(node, { base: ['node/dispose-tmpbase'] });
     // iso.cwd is tmpBase/wt — tmpBase is the parent
     const tmpBase = join(iso.cwd, '..');
 
@@ -505,11 +473,11 @@ test('dispose: unrecognized git worktree remove failure surfaces as IsolateCatas
       if (argv.includes('worktree') && argv.includes('remove')) {
         return { output: 'catastrophic unrecognized failure', stdout: '', exitCode: 128 };
       }
-      return execLocal(argv, opts);
+      return exec(argv, opts);
     };
     const seam = createIsolateSeam(spoofExec, repo.path);
     const node = { id: 'dispose-err', needs: [], work: { prompt: 'x' } } as never;
-    const iso = await seam.isolate(node, ['node/dispose-err']);
+    const iso = await seam.isolate(node, { base: ['node/dispose-err'] });
 
     await expect(iso.dispose()).rejects.toThrow(IsolateCatastrophicError);
 
@@ -622,9 +590,9 @@ test('commitStat shows what a commit introduced, and nothing else', async () => 
   try {
     await makeBranch(repo.path, 'node/stat-base', { 'kept.txt': 'kept\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'stat-node', needs: [], work: { prompt: 'x' } } as never;
-    const iso = await seam.isolate(node, ['node/stat-base']);
+    const iso = await seam.isolate(node, { base: ['node/stat-base'] });
 
     // The tree an interrupted attempt left behind, quarantined as it stands.
     await writeFile(join(iso.cwd, 'wip.txt'), 'one\ntwo\n');
@@ -667,9 +635,9 @@ test('isAncestor tells a commit on top of the quarantine from an unrelated one',
   try {
     await makeBranch(repo.path, 'node/anc-base', { 'kept.txt': 'kept\n' });
 
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const node = { id: 'anc-node', needs: [], work: { prompt: 'x' } } as never;
-    const iso = await seam.isolate(node, ['node/anc-base']);
+    const iso = await seam.isolate(node, { base: ['node/anc-base'] });
 
     // The interrupted tree, quarantined as it stands.
     await writeFile(join(iso.cwd, 'wip.txt'), 'one\ntwo\n');
@@ -688,8 +656,7 @@ test('isAncestor tells a commit on top of the quarantine from an unrelated one',
     await gitIn(repo.path, 'commit', '-m', 'conductor: fix on top');
     const tip = await gitIn(repo.path, 'rev-parse', 'HEAD');
     const base = await gitIn(repo.path, 'rev-parse', 'node/anc-base');
-    const branches = (await execLocal(['git', '-C', repo.path, 'branch'], { cwd: repo.path }))
-      .output;
+    const branches = (await exec(['git', '-C', repo.path, 'branch'], { cwd: repo.path })).output;
     const defaultBranch = branches.includes('master') ? 'master' : 'main';
     await gitIn(repo.path, 'checkout', defaultBranch);
 
@@ -704,7 +671,7 @@ test('isAncestor tells a commit on top of the quarantine from an unrelated one',
     expect(await seam.isAncestor(repo.path, '0'.repeat(40), tip)).toBe(false);
 
     // Checking out the tip is what hands the worker the conductor's file.
-    const resumed = await seam.isolate(node, [tip]);
+    const resumed = await seam.isolate(node, { base: [tip] });
     try {
       expect(await readFile(join(resumed.cwd, 'fix.txt'), 'utf8')).toBe('the fix\n');
     } finally {
@@ -723,7 +690,7 @@ test('isAncestor tells a commit on top of the quarantine from an unrelated one',
 test("recordTree/restoreTree rewinds a gate's writes, keeps friction, and never touches the index", async () => {
   const repo = await createRepo();
   try {
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const cwd = repo.path;
 
     // Tracked files to modify and delete.
@@ -773,7 +740,7 @@ test("recordTree/restoreTree rewinds a gate's writes, keeps friction, and never 
 test('restoreTree touches and names only the paths the gate changed', async () => {
   const repo = await createRepo();
   try {
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const cwd = repo.path;
 
     // The worker's delivery: two untracked files and one tracked change.
@@ -806,7 +773,7 @@ test('restoreTree touches and names only the paths the gate changed', async () =
 test('treeDiffPaths names only the paths that differ between two recorded trees', async () => {
   const repo = await createRepo();
   try {
-    const seam = createIsolateSeam(execLocal, repo.path);
+    const seam = createIsolateSeam(exec, repo.path);
     const cwd = repo.path;
 
     await writeFile(join(cwd, 'same.txt'), 'same\n');
