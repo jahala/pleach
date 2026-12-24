@@ -158,6 +158,20 @@ describe('narrateEvent (W1 narration floor)', () => {
     expect(line).toBe('▸ api: smoke passed (12.3s)');
   });
 
+  // ledger: D78 — a gate that read a proof record never looks like one that ran.
+  test('a gate answered from a proof record says it did not run', () => {
+    const line = narrateEvent({
+      event: 'gate-end',
+      node: 'api',
+      gate: 'audit',
+      attempt: 1,
+      exitCode: 0,
+      durationMs: 900,
+      fromRecord: true,
+    });
+    expect(line).toBe('▸ api: audit passed (0.9s, from the proof record, not run again)');
+  });
+
   test('a refused gate-end names the attempt and the tail first line', () => {
     const line = narrateEvent({
       event: 'gate-end',

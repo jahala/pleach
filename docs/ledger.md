@@ -787,6 +787,17 @@ checkpoint but have different lifetimes and trust domains.**
   done:** the issue also asks that such a worker may edit only files the plan names. That is a plan field,
   so it goes to contract v1.2. Tests: `test/loop/land-gate.test.ts`, `test/loop/land-rebuild.test.ts`,
   `test/e2e/land-composition.test.ts`.
+- **D78 ◦ [issue #129] Every later gate ran the same evidence again on the same files.** On quadrat a node
+  was built in twenty minutes and sat in gates for over an hour: smoke, audit and land gate each ran an
+  84-second check on an unchanged tree. The umbrella's contract says when a gate may read a proof record
+  instead (plotplot `contracts/delivery.md`, "What a gate may trust"), and tend2 writes and reads them.
+  **Fix:** the smoke's digest is journaled and sealed; the audit is offered it when the smoke took 60
+  seconds or more, the contract's threshold; the landing is offered it from a receipt that still hashes to
+  its seal and that the landed commit names; verdict and `landed` say what was read. A record is offered
+  only to the command that wrote it, alone or with more arguments, so nothing in the plan format changed.
+  `pleach audit` offers none: it is run because an answer was missing. Tests:
+  `test/unit/proof-record.test.ts`, `test/loop/proof-record.test.ts`,
+  `test/integration/proof-record.test.ts` (the real tend2).
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

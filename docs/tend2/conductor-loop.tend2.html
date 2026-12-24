@@ -140,6 +140,8 @@ An operator runs a whole DAG unattended, and only verified work publishes a bran
 - [x] (code) A worker spawn that fails before any work is retried on the provider backoff without spending an attempt, settles failed naming the error once the waits are spent, and settles aborted when the run stops mid-wait · test/loop/spawn-error-retry.test.ts @053c57808ab9ef · by cli
 - [x] (code) A ledger that throws on one verdict fails that node and nothing else: the published commit keeps its receipt, and the other nodes go on · test/loop/ledger-refuses.test.ts @efa67be90a4daf · by cli
 - [x] (code) A node that leaves `red` out closes only when its test command passes, and is refused when it fails · test/loop/gate-events.test.ts @cceaebff572264 · by cli
+- [x] (code) A smoke that took a minute or more passes its proof record's digest to an audit that asks the same command, the landing passes the digest a sealed close carries, and verdict and `landed` name what was read and not run · test/loop/proof-record.test.ts @3edcbb82be2b13 · by cli
+- [x] (code) Only the command that wrote a record, alone or with more plain arguments, is offered it, and a gate that printed several offers none · test/unit/proof-record.test.ts @bc0166a0048bd7 · by cli
 ## For #operator #developer
 
 ## Tried
@@ -149,5 +151,6 @@ An operator runs a whole DAG unattended, and only verified work publishes a bran
 - 2026-10-21 D34 (#151) and D35 (#127), built by DeepSeek V4 Pro workers through umbel. The lead's review made the first backoff wait and the settle window run options (`--provider-backoff-ms`, `--settle-ms` / `$PLEACH_SETTLE_MS`), because the e2e suite paid a real 15 s backoff and about 60 s of settle windows; the suite preloads `PLEACH_SETTLE_MS=0`. It also pinned the abort-during-settle path, which the worker had left untested. Merging the two found them interacting (the settle's sleep counted among the backoff test's); that test now runs with the settle off. Rejected umbel-side detection of the pane's background children: umbel exposes none today.
 - 2026-11-05 D56 (#177), built by a DeepSeek V4 Pro worker, proven red on master by the lead. Changed in review: a comment in core/classify.ts still called every other spawn failure terminal.
 - 2026-12-24 D59 and #104/#113. Settling sat outside the guard that was said to catch everything. The red-less phase shapes needed no contract change, only a name and a test; an optional `red: "existing"` was rejected because leaving the phase out already says it.
+- 2026-12-24 D78 (#129): later gates read the proof record of an unchanged tree. Rejected: a placeholder in the plan's audit command, which is a contract change, when tend2 already emits the audit as the smoke plus one flag. Proven against the real tend2 in test/integration/proof-record.test.ts, which skips in CI.
 </script>
 <script src="./loop.js"></script>

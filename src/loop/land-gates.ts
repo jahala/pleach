@@ -1,7 +1,9 @@
 import { LandBlockedError } from '../core/errors.ts';
 import { tail } from '../core/evidence.ts';
 import type { Plan } from '../core/plan.ts';
+import { offerRecord, saysFromRecord } from '../core/proof-record.ts';
 import type { StackRed } from '../core/rebuild.ts';
+import { rehash } from '../core/receipt.ts';
 import type { TreeCommand } from './composition.ts';
 import type { ConductorDeps, ExecResult, LandStack } from './deps.ts';
 import { guardedExec, haltedMidCommand, shellGuardRefusal } from './gates.ts';
@@ -75,6 +77,34 @@ export async function provisionStack(
   }
 }
 
+// The proof records a landing may be answered from (D78): the digest each smoke's
+// close sealed, by command, and the commands that were in the end read, not run.
+export interface Records {
+  sealed: ReadonlyMap<string, string>;
+  read: string[];
+}
+
+// A digest counts only from a receipt that hashes to its own seal and that the
+// commit being landed names: the conductor saw that record written. Whether the
+// stack is still the tree it proves is the verifier's to say.
+export async function sealedRecords(
+  { plan, deps, repoRoot }: Landing,
+  sinks: readonly Sink[],
+): Promise<Map<string, string>> {
+  const sealed = new Map<string, string>();
+  for (const { id, ref } of sinks) {
+    const smoke = plan.nodes.find((node) => node.id === id)?.accept.smoke;
+    const receipt = await deps.receipts.read(id);
+    if (smoke === undefined || receipt === null || !rehash(receipt)) continue;
+    const message = await deps.isolate.commitMessageOf(repoRoot, ref);
+    if (!message?.includes(`receipt-sha256: ${receipt.sha256}`)) continue;
+    const { gates, acceptance } = receipt.facts;
+    const record = gates.find((gate) => gate.gate === 'smoke')?.record;
+    if (record !== undefined && acceptance.smoke === smoke) sealed.set(smoke, record);
+  }
+  return sealed;
+}
+
 // Run every smoke in the stack; the first that stays red stops the pass. With
 // `retry`, each gets one more run, so no sink is blamed for a flaky suite; a
 // probe is a diagnosis already and gives none. A smoke may write to the stack (a
@@ -84,15 +114,20 @@ export async function runSmokes(
   landing: Landing,
   cwd: string,
   smokes: readonly TreeCommand[],
-  { retry }: { retry: boolean },
+  { retry, records }: { retry: boolean; records?: Records },
 ): Promise<StackRed | null> {
   const { isolate, journal } = landing.deps;
   for (const smoke of smokes) {
     const { command } = smoke;
     const before = await isolate.recordTree(cwd);
     const attempt = async (): Promise<StackRed | null> => {
-      const { output, exitCode } = await runInStack(landing, cwd, smoke);
-      if (exitCode === 0) return null;
+      const record = records?.sealed.get(command);
+      const offered = record === undefined ? command : offerRecord(command, command, record);
+      const { output, exitCode } = await runInStack(landing, cwd, { ...smoke, command: offered });
+      if (exitCode === 0) {
+        if (record !== undefined && saysFromRecord(output)) records?.read.push(command);
+        return null;
+      }
       await isolate.restoreTree(cwd, before);
       return { command, outputTail: tail(output) };
     };

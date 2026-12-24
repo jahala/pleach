@@ -11,11 +11,7 @@ The state of the code itself is in the latest review, [`reviews/`](reviews/).
 
 | Issue | What it gives | Why here |
 |---|---|---|
-| #129 | A gate that already ran on an unchanged tree is not run again. | Slow checks run at least four times per node today. What it needs from tend2 is there (`verify --accept-record`). |
 | #178 | One cap on workers for every run in a repository. | Matters once several plans run at the same time, which is already common here. |
-
-**#129** touches `loop/gates.ts`, `loop/audit-ladder.ts` and `loop/land-gates.ts`. The danger is reuse that
-hides a failure. The rules are written in the umbrella's `contracts/delivery.md`, "What a gate may trust".
 
 **#178** touches `seams/lock.ts` and the scheduler in `loop/run-plan.ts`.
 
