@@ -55,13 +55,10 @@ export async function collectDelivery(
   deps: ConductorDeps,
   node: Node,
   cwd: string,
-  result: WorkerResult,
+  reported: readonly string[],
 ): Promise<string[]> {
   const changed = await deps.isolate.changedFiles(cwd);
-  const { keep, setAside } = partitionDelivery(
-    [...new Set([...result.filesTouched, ...changed])],
-    cwd,
-  );
+  const { keep, setAside } = partitionDelivery([...new Set([...reported, ...changed])], cwd);
   // dedup AFTER normalisation: the same file named absolutely by the manifest
   // and relatively by the tree is one delivery, not two.
   const candidates = [...new Set(keep)];
@@ -107,7 +104,7 @@ export async function sealRedPhase(
   exitCode: number,
 ): Promise<void> {
   const { cwd } = tree;
-  const files = await collectDelivery(deps, node, cwd, result);
+  const files = await collectDelivery(deps, node, cwd, result.filesTouched);
   if (files.length === 0) throw new GateFailedError('red', EMPTY_RED_EVIDENCE, exitCode);
   const markers = await deps.isolate.scanMarkers(cwd);
   if (markers.length > 0) throw new GateFailedError('marker', markerEvidence(markers), SCAN_EXIT);

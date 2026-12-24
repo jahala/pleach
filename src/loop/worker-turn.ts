@@ -192,6 +192,8 @@ async function work(
 ): Promise<Step<RunWorkResult>> {
   const { deps, node, opts, timeoutMs } = attempt.run;
   const { iso } = tree;
+  const { facts } = attempt;
+  facts.phaseClosings = undefined;
   let result: RunWorkResult;
   try {
     result = await runWork(node, worker, deps.exec, iso.cwd, {
@@ -209,12 +211,17 @@ async function work(
           index,
         });
       },
+      // Kept as each phase ends: a phase gate that fails throws the result away,
+      // and the message before it is what explains the failure (D84).
+      onClosing: (closing) => {
+        facts.phaseClosings = [...(facts.phaseClosings ?? []), closing];
+      },
       openGate: (gate) => openGate(deps.journal, node.id, attempt.number, gate),
       sealRed: async (red, exitCode, phaseIndex) => {
         await sealRedPhase(node, iso, deps, red, exitCode);
         tree.redSealedAt = phaseIndex;
       },
-      wroteBlocked: async () => (await deps.isolate.readBlocked(iso.cwd)) !== null,
+      wroteBlocked: async () => (await deps.isolate.readBlocked(iso)) !== null,
       recordGateTree: () => deps.isolate.recordTree(iso.cwd),
       restoreGateTree: (before, gate) => restoreGateWrites(deps, node.id, gate, iso.cwd, before),
       settleTree: () => settleGate(attempt, tree),
@@ -230,13 +237,11 @@ async function work(
   }
   await endSession(attempt, worker);
 
-  const { facts } = attempt;
-  facts.handback = result.finalMessage;
+  // A {command} node has no worker, and its output is no handback (D84).
+  facts.handback = worker !== null ? result.finalMessage : undefined;
   facts.readFailure = result.readFailure;
-  facts.phaseClosings = result.phaseClosings;
   // A completed stop whose read succeeded but returned nothing is named (issue
-  // #109). A non-stop end keeps nothing either way, and a {command} node ran no
-  // worker: its "handback" is its command's output.
+  // #109). A non-stop end keeps nothing either way.
   facts.handbackEmpty =
     worker !== null &&
     result.reason === 'stop' &&

@@ -30,6 +30,14 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 
 ### Fixed
+- Work kept from a failed attempt is judged in full when it is picked up again. A re-run and `pleach audit` used to publish what a repository's hook had refused, because the kept work came back already committed (D81).
+- Work an attempt had committed is kept when the attempt fails, and a quarantine branch somebody is rebasing is not moved (D82).
+- A `BLOCKED.md` from an earlier attempt no longer blocks every later one (D83).
+- The message of a phase whose gate failed is kept, and a command's output is no longer filed as a worker's message (D84).
+- Halting a run under `--runner direct-cli` keeps the work instead of starting a second provider, and the run's last line counts halted nodes (D85).
+- Another plan's node of the same name is never resumed, re-audited or landed as this plan's, and `pleach land` merges the commit it checked (D86).
+- `pleach audit` judges the tree the build made, and refuses when the smoke or a dependency changed since (D87).
+- `pleach run --land` refuses a land gate that cannot run before it builds anything (D88).
 - A verified commit holds every file its gates judged, whatever the file is called. A name with a space, a quote or a non-ASCII letter used to be left out without a word (D60).
 - An audit script the builder rewrote is refused even when the builder committed the edit, made it in the red phase, or left it in a tree a later run resumed. The secrets and deletion checks read the same history (D61).
 - A ledger that throws no longer ends the run: the node fails, a published commit keeps its receipt, and the other nodes go on (D59).

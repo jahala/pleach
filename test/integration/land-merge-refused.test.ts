@@ -19,7 +19,10 @@ async function land(
   root: string,
   refs: readonly string[],
 ): Promise<{ branch: string; sha: string }> {
-  const stack = await seam.landStack(root, refs);
+  const stack = await seam.landStack(
+    root,
+    refs.map((ref) => ({ ref, sha: ref })),
+  );
   try {
     return await stack.publish();
   } finally {

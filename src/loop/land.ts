@@ -25,6 +25,7 @@ import {
   type Sink,
   sealedRecords,
 } from './land-gates.ts';
+import { reopenStale } from './redispatch.ts';
 
 // ── land: the last mile (ledger B3) ──────────────────────────────────────────
 //
@@ -113,7 +114,10 @@ async function verifiedSinks(
 ): Promise<Sink[]> {
   // Defensive copy (M3), then the same implied-ancestor closure as runPlan.
   const closed = new Map<string, string | null>(await deps.ledger.readClosed(plan.source));
-  seedClosure(plan, closed);
+  // A close stands for the acceptance it was judged by. A run builds a node again
+  // when that changed, so a landing must not publish the old verdict (D86).
+  for (const line of await reopenStale(plan, deps, closed)) await deps.journal.append(line);
+  const implied = seedClosure(plan, closed);
   const unverified = scope.filter((id) => !closed.has(id));
   if (unverified.length > 0) {
     await deps.journal.append({ event: 'land-blocked', unverified });
@@ -122,12 +126,12 @@ async function verifiedSinks(
   const sinks: Sink[] = [];
   for (const id of named) {
     // A vanished ref is a rebuild, and a force-moved branch is refused (C5).
-    const ref = await resolveBaseRef(deps, repoRoot, id, closed.get(id) ?? null);
-    if (ref === null) {
+    const resolved = await resolveBaseRef(deps, repoRoot, id, closed, implied);
+    if (resolved === null) {
       await deps.journal.append({ event: 'rebuild-required', node: id });
       throw new RebuildRequiredError(id);
     }
-    sinks.push({ id, ref });
+    sinks.push({ id, ...resolved });
   }
   return sinks;
 }
@@ -150,9 +154,8 @@ async function gateAndPublish(
   const { plan, deps, repoRoot } = landing;
   const smokes = smokesOf(plan, sinks);
   const setups = setupsOf(plan, sinks);
-  const refs = sinks.map((sink) => sink.ref);
   const records = { sealed: await sealedRecords(landing, sinks), read: [] as string[] };
-  const stack = await deps.isolate.landStack(repoRoot, refs);
+  const stack = await deps.isolate.landStack(repoRoot, sinks);
   try {
     // Whatever runs on the stack needs it provisioned, the operator's gates as
     // much as the sinks' smokes (D9).

@@ -5,7 +5,7 @@ import { offerRecord, saysFromRecord } from '../core/proof-record.ts';
 import type { StackRed } from '../core/rebuild.ts';
 import { rehash } from '../core/receipt.ts';
 import type { TreeCommand } from './composition.ts';
-import type { ConductorDeps, ExecResult, LandStack } from './deps.ts';
+import type { ConductorDeps, ExecResult, LandRef, LandStack } from './deps.ts';
 import { guardedExec, haltedMidCommand, shellGuardRefusal } from './gates.ts';
 
 // ── the land gate (§A: verify the composition, refuse all) ───────────────────
@@ -22,10 +22,9 @@ export interface Landing {
   signal?: AbortSignal;
 }
 
-// A node whose branch this landing merges, and the ref it merges it by.
-export interface Sink {
+// A node this landing merges.
+export interface Sink extends LandRef {
   id: string;
-  ref: string;
 }
 
 // ── halting ──────────────────────────────────────────────────────────────────
@@ -173,12 +172,23 @@ export async function refuseUnrunnable(
   landing: Landing,
   commands: readonly string[],
 ): Promise<void> {
+  const found = unrunnable(commands);
+  if (found === null) return;
+  const { command, refusal, reason } = found;
+  await refuseGate(landing, { command, exitCode: -1, outputTail: refusal }, reason);
+}
+
+// The first gate that cannot run, and why. `run --land` asks before it builds
+// anything: hours of work are a dear way to learn of a stray `&&` (D88).
+export function unrunnable(
+  commands: readonly string[],
+): { command: string; refusal: string; reason: string } | null {
   for (const command of commands) {
     const refusal = shellGuardRefusal(command);
     if (refusal === null) continue;
-    const red = { command, exitCode: -1, outputTail: refusal };
-    await refuseGate(landing, red, `land gate '${command}' cannot be run: ${refusal}`);
+    return { command, refusal, reason: `land gate '${command}' cannot be run: ${refusal}` };
   }
+  return null;
 }
 
 export async function runOperatorGates(

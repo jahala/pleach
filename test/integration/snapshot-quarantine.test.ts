@@ -166,7 +166,7 @@ test('quarantineTree keeps a failed tree in a repository that refuses every comm
     await writeFile(join(iso.cwd, 'partial.txt'), 'half-done\n');
     const receipt = mintReceipt(failedFacts());
 
-    const refs = await quarantineTree(deps, PLAN, NODE, iso, receipt);
+    const refs = await quarantineTree(deps, PLAN, NODE, iso, receipt, { audited: false });
 
     const events = await journalEvents();
     expect(events.filter((e) => e.event === 'quarantine-failed')).toEqual([]);
@@ -200,7 +200,9 @@ test("a quarantine branch checked out in the owner's worktree is never moved; th
     await refuseEverything();
     await writeFile(join(iso.cwd, 'partial.txt'), 'half-done again\n');
 
-    const refs = await quarantineTree(deps, PLAN, NODE, iso, mintReceipt(failedFacts()));
+    const refs = await quarantineTree(deps, PLAN, NODE, iso, mintReceipt(failedFacts()), {
+      audited: false,
+    });
 
     expect(refs?.quarantineBranch).toBe(`quarantine/${ID}.2`);
     expect(await gitIn(repo, 'show', `quarantine/${ID}.2:partial.txt`)).toBe('half-done again');

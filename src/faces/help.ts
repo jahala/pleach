@@ -178,11 +178,12 @@ gate that ran and failed still retries the worker with its output.
 An auditor's bad relay costs one auditor turn, not the node: when the egress
 never parses (or the auditor dies), the node is quarantined with its build's
 gates green, and \`pleach audit <plan.json> <node>\` re-adjudicates it — the
-quarantined tree is checked out again with its dependencies merged as a run
-merges them, setup provisions it, and only the audit runs. A pass publishes
-node/<id> and closes; anything else writes a new quarantine receipt. It refuses
-(exit 1) a node whose latest close is not a quarantine with a green smoke: an
-audit verdict over an unproven build proves nothing. A re-audit is one question
+quarantined tree is checked out again on the work it was built on, setup
+provisions it, and only the audit runs. A pass publishes node/<id>, through the
+repository's hooks, and closes; anything else writes a new quarantine receipt. It
+refuses (exit 1) a node whose latest close is not a quarantine with a green smoke,
+one whose smoke or dependencies changed since, and another plan's node: an audit
+verdict over an unproven build proves nothing. A re-audit is one question
 answered once — re-auditing the same \`accept.audit.command\` again is refused;
 change the command and the re-audit runs.
 

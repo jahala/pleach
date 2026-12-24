@@ -544,7 +544,7 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
     },
     // BLOCKED.md at the tree root, as the worker wrote it (writeBlocked), or
     // null — the file the loop reads as the attempt's verdict (D21).
-    async readBlocked(cwd): Promise<string | null> {
+    async readBlocked({ cwd }): Promise<string | null> {
       log.push('readBlocked', undefined, cwd);
       return git.blocked.get(cwd) ?? null;
     },
@@ -691,6 +691,10 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
     // timestamp to report (issue #105) — null is the honest answer, exactly as
     // a ref that does not resolve. The landed-history search is empty for the
     // same reason; the loop's patch-id path is proven against real git.
+    // The newest thing two histories share: in this world, the older one.
+    async mergeBase(_cwd, a): Promise<string | null> {
+      return a;
+    },
     async commitPatchId(): Promise<string | null> {
       return null;
     },
@@ -718,7 +722,8 @@ export function makeHarness(opts: HarnessOpts = {}): Harness {
     // Staged landing: the loop gates the merged
     // stack between build and publish. The stack's cwd encodes the merged
     // refs so execScript-driven tests can simulate interaction failures.
-    async landStack(_repoRoot, refs) {
+    async landStack(_repoRoot, sinks) {
+      const refs = sinks.map((sink) => sink.ref);
       const cwd = `land:${refs.join('+')}`;
       const baseSha = git.refs.get(LAND_BRANCH) ?? NO_COMMIT;
       log.push('landStack', undefined, cwd);

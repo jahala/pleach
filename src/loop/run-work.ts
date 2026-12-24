@@ -66,6 +66,8 @@ export interface RunWorkOpts {
   // worker-turn supplies both: it owns the journal seam. `openGate` answers with
   // the function that records how the gate ended.
   onPhaseStart?: (phase: string, index: number) => Promise<void>;
+  // What each phase handed back, told as it ends and before its gate runs.
+  onClosing?: (closing: PhaseClosing) => void;
   openGate?: (gate: 'red' | 'green') => Promise<CloseGate>;
 }
 
@@ -176,9 +178,8 @@ export async function runWork(
     }
     let last: WorkerResult | null = null;
     // Each phase that handed back words, in order (issue #125): the closing
-    // messages a phased node's handback is assembled from. A phase whose gate
-    // fails is not here — the throw discards the list and the attempt retries,
-    // so only the final attempt's phases survive.
+    // messages a phased node's handback is assembled from. A phase gate
+    // that fails throws this list away; onClosing has told the caller by then.
     const closings: PhaseClosing[] = [];
     const closed = () => (closings.length > 0 ? { phaseClosings: closings } : {});
     for (let i = start; i < work.phases.length; i += 1) {
@@ -199,7 +200,9 @@ export async function runWork(
       // interrupted one that still said something (D16), or a failed read. A
       // non-stop end that said nothing contributes nothing.
       if (last.reason === 'stop' || last.finalMessage !== '' || last.readFailure !== undefined) {
-        closings.push(closingOf(phase, i, last));
+        const closing = closingOf(phase, i, last);
+        closings.push(closing);
+        opts.onClosing?.(closing);
       }
       if (last.reason !== 'stop') {
         return { ...last, ...closed() };

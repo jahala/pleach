@@ -92,7 +92,8 @@ async function settleUnverified(close: NodeClose, outcome: RunNodeResult): Promi
   const artifacts = await keepArtifactsOrJournal(deps, node, iso, outcome, receipt);
   let refs: Receipt['refs'];
   if (iso !== undefined) {
-    refs = await quarantineTree(deps, plan, node, iso, receipt);
+    const audited = outcome.audit !== undefined;
+    refs = await quarantineTree(deps, plan, node, iso, receipt, { audited });
     await disposeOrJournal(deps, iso, node.id);
   }
   await writeReceiptOrJournal(deps, node.id, {

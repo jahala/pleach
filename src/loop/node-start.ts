@@ -55,12 +55,26 @@ function needRefs(node: Node, baseRefs: ReadonlyMap<string, string>): string[] {
 // so a resumed close stays distinguishable from a fresh one forever.
 // `--fresh` never asks.
 export async function resumeFrom(
+  plan: Plan,
   node: Node,
   deps: ConductorDeps,
   repoRoot: string,
 ): Promise<ResumedFrom | undefined> {
-  const sha = await deps.isolate.refSha(repoRoot, `quarantine/${node.id}`);
+  const receipt = await deps.receipts.read(node.id);
+  // The branch the close named: a busy `quarantine/<id>` sent it to a suffixed one.
+  const branch = receipt?.refs?.quarantineBranch ?? `quarantine/${node.id}`;
+  const sha = await deps.isolate.refSha(repoRoot, branch);
   if (sha === null) return undefined;
+  // Another plan may have a node of the same name, and its work is not this one's.
+  if (receipt !== null && receipt.facts.source !== plan.source) {
+    await deps.journal.append({
+      event: 'resume-refused',
+      node: node.id,
+      sha,
+      detail: `the kept tree belongs to another plan (${receipt.facts.source})`,
+    });
+    return undefined;
+  }
   // Which tree, though, is a question the gates cannot answer. The branch
   // outlives the close that wrote it: a node that failed, then closed
   // verified on a later run, still has the failed tree sitting on
@@ -70,7 +84,6 @@ export async function resumeFrom(
   // re-adjudicates one. A close that published instead, or kept a different
   // tree, refuses the seed; a node with no receipt at all keeps it, the
   // quarantine being then the only account of the work there is.
-  const receipt = await deps.receipts.read(node.id);
   const recorded = receipt?.refs?.quarantineSha;
   // A conductor's commit ON TOP of the quarantined tree is the one exception
   // to "the receipt must name this very tree": the tip descends from the
