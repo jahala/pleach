@@ -1,7 +1,7 @@
 import { auditNode } from '../../loop/audit-node.ts';
 import type { Flags } from '../flags.ts';
 import { readPlan } from '../plan-file.ts';
-import { pleachVersion } from '../version.ts';
+import { pleachBuild } from '../version.ts';
 import { assertRedactionReady, depsFromFlags, redactionOf, teardownOnSignal } from '../wiring.ts';
 
 // D17: an unparseable audit relay must cost one auditor turn, not the node it
@@ -13,7 +13,7 @@ export async function verbAudit(planPath: string, nodeId: string, flags: Flags):
   await assertRedactionReady(deps, flags);
   const result = await auditNode(plan, nodeId, deps, {
     repoRoot: flags.repoRoot,
-    pleachVersion: await pleachVersion(),
+    pleachVersion: await pleachBuild(),
     redaction: redactionOf(flags),
     signal: teardownOnSignal(),
     idleMs: flags.idleMs,

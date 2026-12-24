@@ -13,6 +13,7 @@ import { PlanInForce, type PlanReload } from './plan-in-force.ts';
 import { type Rebuild, reopen } from './redispatch.ts';
 import { copyRunJournalOrJournal, journalGapsOrJournal } from './run-journal.ts';
 import { runNode } from './run-node.ts';
+import { hiringFor } from './sessions.ts';
 import { type Settled, settleNode } from './settle-node.ts';
 
 // ── run-plan: the scheduler ──────────────────────────────────────────────────
@@ -35,8 +36,8 @@ export interface RunPlanOpts extends PlanReload {
   // that (the loop stays environment-free) and passes it here.
   defaultConcurrency?: number;
   defaultTimeoutMs?: number;
-  // Stamped into receipt facts (§D version fence). The face passes the real
-  // package version; absent (tests, embedders) records an honest dev marker.
+  // Which build of pleach this is, on the run's first line and in every receipt
+  // (D72). Absent (tests, embedders) records an honest dev marker.
   pleachVersion?: string;
   // Teardown signal (D12): stop launching, interrupt in-flight waits, settle
   // what's live (workers killed, trees quarantined/disposed), journal why.
@@ -100,14 +101,14 @@ async function runUnderLock(
   // key its copy of the journal is kept under at run-end (D21).
   const runId = new Date().toISOString().replaceAll(':', '-');
   const redaction = opts.redaction ?? 'plotplot';
+  const pleachVersion = opts.pleachVersion ?? '0.0.0-dev';
 
   // Defensive copy (M3) — never mutate what the seam returned.
   const closed: ClosedSet = new Map(await deps.ledger.readClosed(plan.source));
   const { rebuilds, lines } = await reopen(plan, deps, opts.repoRoot, closed);
-  // What the ledger itself reports closed, before its ancestors are implied:
-  // the nodes this run names as already verified.
-  const reported = new Set(closed.keys());
   seedClosure(plan, closed);
+  // Before this run closes anything: what it stands on and will not run.
+  const verifiedBefore = new Set(closed.keys());
 
   // The named ids plus their unclosed dependencies (issue #85), from the seeded
   // closed set, so a node some close already contains never runs again.
@@ -116,12 +117,18 @@ async function runUnderLock(
   const scoped = scope === undefined ? undefined : new Set(scope.scope);
   const inScope = (id: string): boolean => scoped === undefined || scoped.has(id);
 
+  const idsWhere = (holds: (id: string) => boolean): string[] =>
+    plan.nodes.map((n) => n.id).filter((id) => inScope(id) && holds(id));
+  const alreadyVerified = idsWhere((id) => verifiedBefore.has(id));
+
   await deps.journal.append({
     event: 'run-start',
     goal: plan.goal,
     source: plan.source,
     nodes: scope?.scope.length ?? plan.nodes.length,
+    alreadyVerified,
     runId,
+    pleachVersion,
     redaction,
     ...(scope !== undefined ? { only: scope.only, scope: scope.scope } : {}),
   });
@@ -155,7 +162,8 @@ async function runUnderLock(
   // Run one node to its place in `closed` or `ended`. Rejects only when the run
   // itself cannot go on: the journal refused a line.
   async function runOne(node: Node): Promise<void> {
-    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), baseRefs, deps, {
+    const hiring = hiringFor(deps, { source: plan.source, node: node.id });
+    const { result, ...stood } = await runFrom(node, rebuilds.get(node.id), baseRefs, hiring, {
       ...opts,
       signal,
     });
@@ -165,7 +173,7 @@ async function runUnderLock(
         node,
         deps,
         repoRoot: opts.repoRoot,
-        pleachVersion: opts.pleachVersion ?? '0.0.0-dev',
+        pleachVersion,
         redaction,
         ...stood,
       },
@@ -226,19 +234,17 @@ async function runUnderLock(
     await deps.lock.clearStop(opts.repoRoot, plan.source);
   }
 
-  const idsWhere = (holds: (id: string) => boolean): string[] =>
-    plan.nodes.map((n) => n.id).filter((id) => inScope(id) && holds(id));
   const endedAs = (as: string): string[] =>
     [...ended].filter(([, e]) => e === as).map(([id]) => id);
   const summary: RunSummary = {
-    closed: idsWhere((id) => closed.has(id) && !reported.has(id)),
+    closed: idsWhere((id) => closed.has(id) && !verifiedBefore.has(id)),
     failed: endedAs('failed'),
     partial: endedAs('partial'),
     skipped: idsWhere((id) => !closed.has(id) && !ended.has(id)),
     blocked: endedAs('blocked'),
     aborted: endedAs('aborted'),
     quarantined: [...quarantined],
-    alreadyVerified: idsWhere((id) => reported.has(id)),
+    alreadyVerified,
   };
   // The run-end names the copy before the copy is made, so the copy holds it.
   const journalCopy = deps.receipts.runJournalPath(runId);

@@ -50,9 +50,13 @@ interface RunResult {
   stderr: string;
 }
 
-async function validate(repo: string, provider: string): Promise<RunResult> {
+async function validate(
+  repo: string,
+  provider: string,
+  flags = ['--config', 'pleach.config.ts'],
+): Promise<RunResult> {
   await writeFile(join(repo, 'plan.json'), planBody(provider));
-  const proc = Bun.spawn(['bun', MAIN, 'validate', 'plan.json', '--config', 'pleach.config.ts'], {
+  const proc = Bun.spawn(['bun', MAIN, 'validate', 'plan.json', ...flags], {
     cwd: repo,
     stdin: 'ignore',
     stdout: 'pipe',
@@ -82,6 +86,25 @@ test('pleach validate accepts a plan naming a declared cast and refuses a typo',
     expect(bad.stderr).toContain('cluade');
     expect(bad.stderr).toContain('deepseek');
     expect(bad.stderr).toContain('claude');
+  } finally {
+    await cleanup();
+  }
+}, 60_000);
+
+// D73 (issue #156): the refusal read as if the plan were wrong, when the config
+// that defines the provider had not been read.
+test('a refused provider says which config was read, or how to name one', async () => {
+  const { path: repo, cleanup } = await createRepo();
+  try {
+    const none = await validate(repo, 'deepseek', []);
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain('no pleach config was read');
+    expect(none.stderr).toContain('--config');
+
+    await writeFile(join(repo, 'pleach.config.ts'), CONFIG_BODY);
+    const read = await validate(repo, 'cluade', []);
+    expect(read.code).toBe(2);
+    expect(read.stderr).toContain('pleach.config.ts');
   } finally {
     await cleanup();
   }

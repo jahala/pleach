@@ -2,12 +2,15 @@
 // and a lock file behind. Locks self-heal on the next run (stale takeover);
 // these sweeps let `pleach clean` heal them on demand — deterministically,
 // touching ONLY what pleach provably owns. Worker sessions are reaped by the
-// face through the runner's `reap` (issue #115), not here: this seam knows
-// locks and worktrees, and only they are provably pleach's by path.
+// face through the runner's `reap` (issue #115), not here. Which quarantine
+// branches may go is core/quarantine.ts's to say (D75); this seam lists them and
+// removes the ones it is given.
 import { readdir, realpath, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { QuarantineBranch } from '../core/quarantine.ts';
 import type { ExecFn } from '../loop/deps.ts';
+import { gitWith } from './git.ts';
 import { resolveGitDir } from './gitdir.ts';
 import { isAlive, readPid } from './lock.ts';
 import { worktreeHomeFor } from './worktree-home.ts';
@@ -112,4 +115,35 @@ export async function sweepOrphanWorktrees(
     }
   }
   return removed.sort();
+}
+
+// Every quarantine branch, with the message its tip carries.
+export async function listQuarantines(exec: ExecFn, repoRoot: string): Promise<QuarantineBranch[]> {
+  const format = ['refname:short', 'objectname', 'worktreepath', 'contents']
+    .map((field) => `%(${field})`)
+    .join('%00');
+  const git = gitWith(exec);
+  const args = ['for-each-ref', `--format=${format}%00%01`, 'refs/heads/quarantine/'];
+  const list = await git.must(repoRoot, ...args);
+  return list
+    .split('\x01')
+    .map((record) => record.trimStart().split('\0'))
+    .filter((fields) => fields.length > 1)
+    .map(([branch = '', sha = '', openAt = '', message = '']) => ({
+      branch,
+      sha,
+      message,
+      ...(openAt !== '' ? { openAt } : {}),
+    }));
+}
+
+// Remove `branch` if it is still at `sha`. The repository's own hooks run, and one
+// that refuses is an answer: what git said, or undefined once the branch is gone.
+export async function removeBranch(
+  exec: ExecFn,
+  repoRoot: string,
+  { branch, sha }: { branch: string; sha: string },
+): Promise<string | undefined> {
+  const r = await gitWith(exec).run(repoRoot, 'update-ref', '-d', `refs/heads/${branch}`, sha);
+  return r.exitCode === 0 ? undefined : r.output.trim();
 }

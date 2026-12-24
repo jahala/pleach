@@ -20,6 +20,11 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `--provider-backoff-ms` and `--settle-ms` (or `$PLEACH_SETTLE_MS`) on `pleach run` (D34, D35).
 - `pleach status <plan>` and `pleach wait <plan>`: a run's state read from its journal, so a conductor stops polling the log. `wait` blocks until the run (or `--node`) settles and exits 0 when everything is closed or was already verified, 1 otherwise, 124 on `--timeout` (D31).
 - `pleach audit-wrap -- <check>` turns any check into the `tend-audit-result` block an audit command must print (D33).
+- `pleach validate` warns when many nodes end a plan and no node joins them (D70).
+- A run's first line says how many nodes it will build, which are already verified, and which build of pleach is running. Receipts name the build too, as `1.0.0+<commit>` from a git checkout (D72).
+- Worker sessions are named after their plan and node, so `umbel ls` says whose each one is (D74).
+- `pleach clean --quarantine` removes the failed trees a later close has replaced, and says why each other one stays (D75).
+- `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 
 ### Fixed
 - A verified commit holds every file its gates judged, whatever the file is called. A name with a space, a quote or a non-ASCII letter used to be left out without a word (D60).
@@ -33,6 +38,10 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `pleach land` can be halted: Ctrl-C ends the running gate, removes the stack and lands nothing (D67).
 - A landing publishes exactly the commit its gates judged (D67).
 - When a landing's check passes on its retry, the checks after it still run (D68).
+- The run log names the files a conflict-marker refusal is about (D69).
+- `pleach wait` no longer exits 1 after a successful resume whose finished nodes the ledger only implied (D72).
+- An unknown provider's refusal says which config was read, or how to name one (D73).
+- A node rebuilt after a refused landing also stands on whatever has landed since, so it is not refused a second time for the same reason (D71).
 - Gates check the same rules in pleach's worktrees as on the branch: worktrees moved out of `.git/` to `~/.cache/pleach/worktrees` (or `$PLEACH_WORKTREE_HOME`). A node whose gates need packages installs them in `setup` (D55).
 - A worker spawn that fails before any work is retried without spending an attempt (D56).
 - One land pins every conflicting node, and one run rebuilds them all, so siblings that share a file land in one cycle (D57).
@@ -54,6 +63,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `pleach land` reports a merge that git refuses without a conflict, usually a repository hook declining the merge commit, as a refusal with git's own words. It used to report a conflict naming no files (D28).
 - Nodes that start together no longer race into their worktrees: a node could fail at `isolate` with no tree and no reason when a sibling's `git worktree add` was half-written (D27).
 - The verified commit holds exactly the tree its gates judged. A git hook that changes the commit (a formatter rewriting a file, or a hook staging its own) now fails the node under the `commit` gate, keeps the tree on `quarantine/<id>` and publishes nothing. Before, the changed commit was published as verified. Hooks still run and may still refuse (D24).
+- `docs/adapters.md` prints the runner interface as the code has it. It had left out the two options that let a runner stop when the run is stopped, and a test now holds the two together.
 
 ### Changed
 - The run log says a node was verified on a local branch, where it said "published" (D50).
@@ -62,6 +72,8 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 
 ### Removed
 - The retired tend v1 skills under `.claude/skills/tend*`. tend v1 is sunset upstream; `pleach-plan` is the one skill this repository ships.
+- The project page in this repository and the workflow that published it. The page is at https://plotplot.ai/pleach/.
+- The old brand layer. `.brand/` holds pleach's own colours and identity, and the rest comes from the umbrella.
 
 ## [1.0.0] - 2026-09-20
 

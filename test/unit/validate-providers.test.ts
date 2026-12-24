@@ -9,7 +9,7 @@ import { validatePlan } from '../../src/core/validate.ts';
 // naming neither is refused with the known names listed. No list → nothing
 // refused (the scripted runner accepts any provider).
 
-const KNOWN = ['claude', 'codex', 'deepseek'];
+const KNOWN = { names: ['claude', 'codex', 'deepseek'], from: 'read from /repo/pleach.config.ts' };
 
 function makePlan(overrides: Partial<Plan> = {}): Plan {
   return {
@@ -57,6 +57,8 @@ describe('validatePlan — provider gate (issue #146)', () => {
       expect(reason).toContain('claude');
       expect(reason).toContain('codex');
       expect(reason).toContain('deepseek');
+      // Where that list came from (issue #156).
+      expect(reason).toContain('read from /repo/pleach.config.ts');
     }
   });
 
@@ -109,6 +111,8 @@ describe('validatePlan — provider gate (issue #146)', () => {
         }),
       ],
     });
-    expect(() => validatePlan(plan, ['claude', 'opus', 'deepseek'])).not.toThrow();
+    expect(() =>
+      validatePlan(plan, { ...KNOWN, names: ['claude', 'opus', 'deepseek'] }),
+    ).not.toThrow();
   });
 });

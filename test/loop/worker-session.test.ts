@@ -70,4 +70,22 @@ describe('worker session journaling (#115)', () => {
       { event: 'worker-killed', node: 'a', session: 'pl-a-audit-0' },
     ]);
   });
+
+  // D74 (issue #71): the runner is told whose worker each one is.
+  test('the builder and the auditor are both spawned for their plan and node', async () => {
+    const h = makeHarness();
+    const jobs: unknown[] = [];
+    const { spawnWorker } = h.deps.runner;
+    h.deps.runner.spawnWorker = (spec) => {
+      jobs.push(spec.job);
+      return spawnWorker(spec);
+    };
+    const audited = makeNode({
+      id: 'a',
+      accept: { audit: { command: 'audit a', provider: 'codex' } },
+    });
+    await runPlan({ goal: 'g', source: SRC, nodes: [audited] }, h.deps, { repoRoot: REPO });
+    const job = { source: SRC, node: 'a' };
+    expect(jobs).toEqual([job, job]);
+  });
 });

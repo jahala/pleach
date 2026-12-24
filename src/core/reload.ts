@@ -1,7 +1,7 @@
 import { PlanInvalidError } from './errors.ts';
 import type { Node, Plan } from './plan.ts';
 import { canonicalJson, sha256Hex } from './receipt.ts';
-import { validatePlan } from './validate.ts';
+import { type KnownProviders, validatePlan } from './validate.ts';
 
 // ── plan reload (issue #70) ─────────────────────────────────────────────────
 //
@@ -79,7 +79,7 @@ export function mergeReloadedPlan(
   current: Plan,
   reloaded: Plan,
   startedIds: ReadonlySet<string>,
-  providers?: readonly string[],
+  providers?: KnownProviders,
 ): ReloadDecision {
   const shape = shapeRefusal(current, reloaded);
   if (shape !== null) return { kind: 'refused', detail: shape };

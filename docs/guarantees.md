@@ -51,13 +51,17 @@ A conflict is never merged by hand. pleach pins every conflicting sink: it write
 `refs/pleach/rebuild/<id>` for each, all at the one final clean stack commit (the
 target tip plus every sink that merged cleanly) and journals one `land-conflict`
 line per sink with the node, that stack commit and the files. The next `pleach
-run` rebuilds the whole group on that stack, in plan order — each later rebuild
-merges the earlier ones' newly rebuilt `node/<id>` branches, then its own
+run` rebuilds the whole group on that stack, in plan order. Work that landed on the
+branch after the refusal, from another plan say, is merged onto the stack first, so
+the rebuilt node meets it in front of a worker and not at the next landing. Each later
+rebuild merges the earlier ones' newly rebuilt `node/<id>` branches, then its own
 verified branch on top with the conflict markers in the tree — so a worker
 integrates the sibling's change and the whole gate ladder judges the result. The
 close records `facts.base.kind: 'land-rebuild'`, and on publish the pin is
 cleared with `land-rebuild-done`; any other verdict keeps the pin for the next
-run. Nothing is published that a gate did not judge.
+run. Nothing is published that a gate did not judge: the commit that lands is the one
+the gates ran on, and a landing halted with Ctrl-C ends its gate, removes its stack and
+lands nothing.
 
 It holds a lock of its own beside the run's, so it never queues behind gates it has
 no stake in. Settled work lands while the run is still building the rest, two
@@ -203,7 +207,8 @@ worker with its output.
 `pleach stop plan.json` drains. The scheduler reads the stop marker in the same tick as
 its next launch decision, so nothing further starts and the in-flight nodes settle normally.
 
-`--now` adds the hard abort. An interrupted node settles `aborted`, its receipt written and
+`--now` adds the hard abort, the same as Ctrl-C on the run: it ends the running worker or gate
+instead of waiting it out. A second Ctrl-C kills pleach at once, with nothing tidied. An interrupted node settles `aborted`, its receipt written and
 its worktree kept on `quarantine/<id>`, never counted as a failure.
 
 A wedged worker never rides the attempt clock either: `--idle-ms` (default 10m) ends a wait
@@ -303,8 +308,13 @@ not ask again. A runner that cannot name its sessions (for example `direct-cli`)
 clean continues with the rest.
 
 The order is unchanged: stale locks first; while any live lock exists a run may be in flight, so
-clean touches nothing else and exits 3. `--dry-run` lists the locks, sessions and worktrees it would
-act on, and changes nothing.
+clean touches nothing else and exits 3. `--dry-run` lists what it would act on, and changes nothing.
+
+A failed node's tree is never removed unasked. `pleach clean --quarantine` also goes through the
+`quarantine/<id>` branches and removes each one whose place a later close of the same node has taken:
+the node closed, or failed again and kept a newer tree. It removes only a branch pleach wrote and
+nobody has moved since, never one that is checked out, and prints why each other branch stays. The
+sha of a removed branch is printed and journaled, and every receipt is kept.
 
 ## A receipt survives a rebase or squash, or says it is orphaned
 

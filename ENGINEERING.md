@@ -59,16 +59,17 @@ Authoritative context (read before substantial work):
 ## Architecture — strict downward dependencies
 
 ```
-faces/     cli.ts  config.ts  narrate.ts                  ← argv, exit codes, stdout/stderr discipline
-loop/      run-plan.ts  run-node.ts  run-work.ts           ← the deterministic loop; composes injected seams + adapters
-           audit-node.ts  land.ts  receipt-verify.ts  deps.ts
-adapters/  umbel.ts  tend.ts  git.ts                       ← pluggable tool bridges (the runner + ledger ports)
-           scripted.ts  direct-cli.ts
-seams/     isolate.ts  exec.ts  lock.ts  journal.ts        ← pleach's own I/O, thin
-           receipts.ts  clean.ts  gitdir.ts
-core/      plan.ts  validate.ts  classify.ts  errors.ts    ← pure, total
-           audit-egress.ts  argv.ts  schema-json.ts  delivery.ts
-           hygiene.ts  journal-envelope.ts  receipt.ts  sarif.ts
+faces/     cli · flags · help · verbs/*        ← argv, exit codes, stdout and stderr; one file per verb
+           config · wiring                     ← builds the seams and adapters a run is given
+loop/      run-plan → run-node → worker-turn → run-work    ← one plan, one node, one worker turn
+           gates · audit-ladder · settle-node  ← what a node must pass, and how it settles
+           land · land-gates · land-diagnosis  ← the composed stack, judged again
+           deps                                ← the port interfaces
+adapters/  umbel · direct-cli · scripted       ← runners
+           git · tend                          ← ledgers
+seams/     isolate                             ← git, in parts: worktrees, node trees, commits, history, landing
+           exec · lock · journal · receipts · redact · clean
+core/      plan · validate · classify · errors ← pure, total: the schema, the rules, the decisions
 ```
 
 - `core/` imports nothing from the other layers. `seams/` and `adapters/` import `core/`; an `adapters/`
@@ -172,11 +173,10 @@ raise a timeout to "fix" a flake — find the race.
   real tend transport. **No mocks. Ever.**
 - **Proof runs** — real claude builds and real codex audits against `examples/`, driven by
   `scripts/proof-run.sh`. Burns subscription; run by hand, never in CI.
-- **The ledger is the test plan.** `docs/ledger.md` items (A1–A3, B1–B4, C1–C5, D1–D68 with
-  D20 unused, SEC4)
-  each map to at least one named test (`// ledger: B2` comment at the test). The §6 cases from the bridge
-  spec (fan-out, join-conflict, concurrency invariant, commit-on-verified, dead-retry-re-isolates,
-  phase gates, ingester derivation) are all required.
+- **The ledger is the test plan.** Every item in `docs/ledger.md` names the test that holds it, and
+  `test/unit/ledger-doc.test.ts` fails when that file is gone. The cases from the bridge spec (fan-out,
+  join-conflict, concurrency invariant, commit-on-verified, dead-retry-re-isolates, phase gates, ingester
+  derivation) are all required.
 
 ## Working norms
 

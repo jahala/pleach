@@ -29,7 +29,8 @@ plan wastes agent runs; a good one parallelizes cleanly and verifies honestly.
      the joining node a "resolve the merge, keep both sides' work" instruction.
    - **One terminal integration node** (`needs: [all siblings]`) that joins the
      work, adds what only makes sense on the union, and carries the audit.
-     `pleach land` merges sinks — fewer sinks, cleaner landing.
+     `pleach land` merges sinks — fewer sinks, cleaner landing. `pleach
+     validate` warns when more than three nodes have nothing after them.
    - Node ids: short, dot-separated (`feature.s1`, `feature.s2`, `feature`) —
      they become git branch names.
    - 3–6 nodes is the sweet spot. One node = pleach adds only verification;
@@ -58,6 +59,12 @@ plan wastes agent runs; a good one parallelizes cleanly and verifies honestly.
      after the red phase (MUST fail — a passing "failing test" fails the node)
      and after green (MUST pass). Strongest guarantee; needs a multi-turn
      runner (umbel), NOT `--runner direct-cli` (single-turn).
+     Leave `red` out when no honest worker could go red, because the red gate
+     refuses a phase that writes nothing and a test that already passes:
+     - the failing test is already in the tree → `impl`, `green`. Pleach does
+       not check that it failed beforehand, so run it yourself first.
+     - the node proves what its siblings delivered (an end-to-end sink) →
+       `green` alone, with a prompt that says so and asks for the proof.
 
 5. **Declare the gates:**
    - `setup`: the dependency install (e.g. `bun install`) — runs once per

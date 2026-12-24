@@ -75,6 +75,7 @@ export const KINDS: Record<string, Kind> = {
   'ledger-failed': 'node.lifecycle',
   quarantined: 'node.lifecycle',
   'quarantine-failed': 'node.lifecycle',
+  'quarantine-removed': 'node.lifecycle',
   receipt: 'node.lifecycle',
   'gate-artifact': 'node.lifecycle',
   'handback-read-failed': 'node.lifecycle',

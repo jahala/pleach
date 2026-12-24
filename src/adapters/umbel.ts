@@ -1,5 +1,5 @@
 import { WorkerSeamError, WorkerSpawnError } from '../core/errors.ts';
-import type { ExecFn, RunnerSeam, Worker, WorkerResult } from '../loop/deps.ts';
+import type { ExecFn, RunnerSeam, Worker, WorkerJob, WorkerResult } from '../loop/deps.ts';
 import { exec as defaultExec } from '../seams/exec.ts';
 
 // ── createUmbelSeam ──────────────────────────────────────────────────────────
@@ -55,8 +55,9 @@ export function createUmbelSeam(exec: ExecFn, opts: UmbelSeamOpts) {
     model?: string;
     cwd: string;
     env?: Record<string, string>;
+    job?: WorkerJob;
   }): Promise<Worker & { __name: string }> {
-    const name = `pl-${randomHex(8)}`;
+    const name = sessionName(spec.job, randomHex(8));
 
     // Unattended is the default posture (owner ruling, decker run 4): a fleet
     // worker must never be interactively prompted — the needs-a-human lane is
@@ -369,6 +370,24 @@ export function createUmbelSeam(exec: ExecFn, opts: UmbelSeamOpts) {
 // The provider names umbel can spawn (issue #146) — what validatePlan refuses a
 // plan's typos against.
 const UMBEL_PROVIDERS = ['claude', 'codex', 'gemini', 'opencode', 'agy'] as const;
+
+// `pl-<plan>-<node>-<random>`: `umbel ls` shows every conductor's workers on the
+// machine, so the name says whose each one is (D74). umbel takes at most 63
+// characters of [a-z0-9-], so each half has its own share.
+const PLAN_SHARE = 22;
+const NODE_SHARE = 28;
+
+function sessionName(job: WorkerJob | undefined, random: string): string {
+  const file = job?.source.split('/').at(-1) ?? '';
+  const plan = slug(file.split('.')[0] ?? '', PLAN_SHARE);
+  const node = slug(job?.node ?? '', NODE_SHARE);
+  return ['pl', plan, node, random].filter((part) => part !== '').join('-');
+}
+
+function slug(text: string, most: number): string {
+  const dashed = text.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return dashed.replace(/^-/, '').slice(0, most).replace(/-$/, '');
+}
 
 // The cap on the output tail a failed `umbel read` hands back (issue #109):
 // the journal and the kept handback carry it, and journal command output is

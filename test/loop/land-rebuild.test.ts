@@ -227,6 +227,73 @@ describe('a land conflict is rebuilt on the landed stack (issue #116)', () => {
     expect(h.git.refs.has('refs/pleach/rebuild/c')).toBe(false);
   });
 
+  // D71 (issue #185): another plan landed on the branch after the refusal. On the
+  // recorded stack alone the rebuilt node would meet that work only at land, and
+  // conflict again.
+  test('work that landed since the refusal is merged under every rebuilt node', async () => {
+    const TIP = 'ef56'.repeat(10);
+    const h = makeHarness({
+      closed: new Map([
+        ['b', OLD],
+        ['c', OLD],
+      ]),
+      refs: {
+        HEAD: TIP,
+        'refs/pleach/rebuild/b': STACK,
+        'refs/pleach/rebuild/c': STACK,
+        'node/b': OLD,
+        'node/c': OLD,
+      },
+      changedByNode: { b: ['shared.txt'], c: ['shared.txt'] },
+    });
+    const seen = bases(h);
+
+    await runPlan(
+      PlanSchema.parse({
+        goal: 'g',
+        source: SOURCE,
+        nodes: [
+          { id: 'b', work: { prompt: 'build b' } },
+          { id: 'c', work: { prompt: 'build c' } },
+        ],
+      }),
+      h.deps,
+      OPTS,
+    );
+
+    expect(seen).toEqual([
+      [STACK, TIP, 'node/b'],
+      [STACK, TIP, 'node/b', 'node/c'],
+    ]);
+    expect(rebuildLines(h)).toMatchObject([
+      { node: 'b', onto: STACK, tip: TIP },
+      { node: 'c', onto: STACK, tip: TIP, after: ['b'] },
+    ]);
+  });
+
+  test('a branch that has not moved since the refusal is already in the stack', async () => {
+    const h = makeHarness({
+      closed: new Map([['b', OLD]]),
+      refs: { HEAD: OLD, 'refs/pleach/rebuild/b': STACK, 'node/b': OLD },
+      changedByNode: { b: ['shared.txt'] },
+      isAncestor: (ancestor, descendant) => ancestor === OLD && descendant === STACK,
+    });
+    const seen = bases(h);
+
+    await runPlan(
+      PlanSchema.parse({
+        goal: 'g',
+        source: SOURCE,
+        nodes: [{ id: 'b', work: { prompt: 'build b' } }],
+      }),
+      h.deps,
+      OPTS,
+    );
+
+    expect(seen).toEqual([[STACK, 'node/b']]);
+    expect(rebuildLines(h)[0]).not.toHaveProperty('tip');
+  });
+
   // If the first group member fails, the second is skipped like any node whose
   // dependency failed — and its pin is kept for the next run.
   test('when the first group member fails, the second is skipped and its pin is kept', async () => {

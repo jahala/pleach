@@ -55,6 +55,12 @@ describe('resolveCastSpawn', () => {
     expect('env' in spec).toBe(false);
   });
 
+  test('everything else the spawn asked for survives the cast (D74)', () => {
+    const job = { source: 'plan.json', node: 'a' };
+    const spec = resolveCastSpawn({ provider: 'opus', cwd: '/w', job }, CASTS, env);
+    expect(spec).toEqual({ provider: 'claude', model: 'claude-opus-4-5', cwd: '/w', job });
+  });
+
   test('a provider that names no cast passes through unchanged', () => {
     const spec = { provider: 'codex', cwd: '/w' };
     expect(resolveCastSpawn(spec, CASTS, env)).toBe(spec);

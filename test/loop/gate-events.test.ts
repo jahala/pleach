@@ -161,6 +161,43 @@ describe('the run journal carries gate events as they happen (issue #63)', () =>
     expect((trace[greenEnd] as Record<string, unknown>).exitCode).toBe(0);
   });
 
+  // issues #104, #113 — a node whose failing test already exists, or whose
+  // siblings delivered what it proves, has no red to show. It leaves the phase
+  // out, and the test command still has to pass before the node closes.
+  for (const phases of [['green'], ['impl', 'green']]) {
+    for (const passes of [true, false]) {
+      test(`${phases.join(' then ')}, no red: the test ${passes ? 'passing closes' : 'failing refuses'} the node`, async () => {
+        const h = makeHarness({
+          execScript: (argv) =>
+            argv[0] === 'runtests' && !passes
+              ? { output: 'FAIL widget', exitCode: 1 }
+              : { output: 'ok 1 widget', exitCode: 0 },
+        });
+        const plan = PlanSchema.parse({
+          goal: 'g',
+          source: 's',
+          nodes: [
+            {
+              id: 'p',
+              work: {
+                test: 'runtests',
+                phases: phases.map((phase) => ({ phase, prompt: `do the ${phase} part` })),
+              },
+              policy: { maxAttempts: 1 },
+            },
+          ],
+        });
+
+        const summary = await runPlan(plan, h.deps, OPTS);
+
+        expect(summary.closed).toEqual(passes ? ['p'] : []);
+        const gates = h.journal.filter((e) => e.event === 'gate-end').map((e) => e.gate);
+        expect(gates).toContain('green');
+        expect(gates).not.toContain('red');
+      });
+    }
+  }
+
   test('an audited node journals one audit-check per egress verdict', async () => {
     const h = makeHarness({
       auditEgress: () =>

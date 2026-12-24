@@ -92,12 +92,20 @@ runner.
 The full interface, from `src/loop/deps.ts`:
 
 ```ts
+export interface WorkerJob {
+  source: string;
+  node: string;
+}
+
 export interface RunnerSeam {
   spawnWorker(spec: {
     provider?: string;
     model?: string;
     cwd: string;
     env?: Record<string, string>;
+    // Whose worker this is: the plan's source and the node. A runner that names
+    // its sessions puts both in the name; umbel's are `pl-<plan>-<node>-<random>`.
+    job?: WorkerJob;
   }): Promise<Worker>;
   // The provider names this runner can spawn. The face hands them (plus the
   // config's cast names) to validatePlan so a typo is refused before any spawn.
@@ -112,7 +120,10 @@ export interface RunnerSeam {
 
 export interface Worker {
   send(text: string): Promise<void>;
-  wait(opts?: { timeoutMs?: number }): Promise<WorkerResult>;
+  // signal: the run is being stopped, so end the wait at once; pleach kills the
+  // session itself. idleMs: end the wait when the worker has been quiet that
+  // long. A runner that cannot tell ignores idleMs, and timeoutMs still holds.
+  wait(opts?: { timeoutMs?: number; signal?: AbortSignal; idleMs?: number }): Promise<WorkerResult>;
   kill(): Promise<void>;
   // The runner's own name for the session, when it has one (umbel sets it to
   // `pl-…`); the loop journals it as `worker-spawned`/`worker-killed` so
@@ -140,6 +151,13 @@ export interface WorkerResult {
   // What the runner observed when the reason is not stop — the blocking prompt of
   // input/idle (carried into Verdict.evidence.blockedReason), a provider error's text.
   message?: string;
+  // What was seen when a session ended abnormally, when the runner can say: the
+  // last screen and the process's exit code. Leave them out rather than guess.
+  paneTail?: string;
+  processExit?: number;
+  // The final message could not be read. `finalMessage` stays '' and this says
+  // why; never put a made-up message in its place.
+  readFailure?: { exitCode: number; outputTail: string };
   telemetry: { tokens?: number; contextPct?: number; compacted?: boolean };
 }
 ```
@@ -229,8 +247,7 @@ SHA recorded); pleach falls back to searching the git refstore.
 **synchronously** (no blocking on a human). Return `{ closed: true }` to mark the node
 verified; `{ closed: false }` to decline (the node's branch is still published, but
 dependents are skipped and the run summary records it as `partial`). For non-audit nodes,
-pleach ignores `emitVerdict`'s return value and closes unconditionally (`run-plan.ts:230`):
-`const shouldClose = node.accept.audit ? decision.closed : true;`, so your ledger's
+pleach ignores `emitVerdict`'s return value and closes unconditionally, so your ledger's
 `closed` flag is only consequential for nodes that carry an `accept.audit` block.
 
 `gitLedger` is the trivial reference: `readClosed` lists `node/*` branches in the local
@@ -342,7 +359,7 @@ never `KEY=VALUE` on the command line where `ps` would show it.
 
 The runner's `providers` plus the cast names are the known set `pleach validate` and
 `pleach run` refuse a typo against: a node (or audit) naming neither is refused with the
-known names listed, before any spawn. A runner that names no `providers` (the scripted
+known names listed and the config they were read from, before any spawn. A runner that names no `providers` (the scripted
 runner) refuses nothing.
 
 ---

@@ -1,5 +1,6 @@
 import type { Plan } from '../core/plan.ts';
 import { mergeReloadedPlan, planFingerprint } from '../core/reload.ts';
+import type { KnownProviders } from '../core/validate.ts';
 import type { ConductorDeps } from './deps.ts';
 
 export interface PlanReload {
@@ -10,9 +11,9 @@ export interface PlanReload {
   // Called with the merged plan each time a reload applies, so the face can land
   // against what the run executed.
   onPlanReload?: (plan: Plan) => void;
-  // The provider names the runner can spawn plus the config's cast names (issue
-  // #146), so a typo refuses the run before any spawn. Absent, none is refused.
-  providers?: readonly string[];
+  // The providers the runner can spawn plus the config's casts (issue #146), so a
+  // typo refuses the run before any spawn. Absent, none is refused.
+  providers?: KnownProviders;
 }
 
 // The plan a run is following, replaced by each edit it applies (issue #70). The

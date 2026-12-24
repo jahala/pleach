@@ -4,9 +4,16 @@ import type { Node, Plan } from './plan.ts';
 
 export const DEFAULT_WORKER_PROVIDER = 'claude';
 
+// The providers a plan may name, and where that list came from, in the words a
+// refusal ends with: a name missing here may be in a config nobody read (D73).
+export interface KnownProviders {
+  names: readonly string[];
+  from: string;
+}
+
 export function validatePlan(
   plan: Plan,
-  allowedProviders?: readonly string[],
+  providers?: KnownProviders,
 ): { order: string[]; waves: string[][] } {
   const reasons: string[] = [];
 
@@ -48,23 +55,15 @@ export function validatePlan(
   // config's cast names; a node or audit naming neither is refused with the
   // known names listed, so a typo fails at validate, not at spawn. Without a
   // list (the scripted runner names none) nothing is refused.
-  if (allowedProviders !== undefined) {
-    const known = allowedProviders.join(', ');
+  if (providers !== undefined) {
+    const refuse = (node: Node, seat: 'worker' | 'audit', name: string | undefined) => {
+      if (name === undefined || providers.names.includes(name)) return;
+      const known = `known: ${providers.names.join(', ')}; ${providers.from}`;
+      reasons.push(`node '${node.id}': unknown ${seat} provider '${name}' (${known})`);
+    };
     for (const node of plan.nodes) {
-      const workerProvider = node.worker.provider ?? DEFAULT_WORKER_PROVIDER;
-      if (!allowedProviders.includes(workerProvider)) {
-        reasons.push(
-          `node '${node.id}': unknown worker provider '${workerProvider}' (known: ${known})`,
-        );
-      }
-      if (
-        node.accept.audit !== undefined &&
-        !allowedProviders.includes(node.accept.audit.provider)
-      ) {
-        reasons.push(
-          `node '${node.id}': unknown audit provider '${node.accept.audit.provider}' (known: ${known})`,
-        );
-      }
+      refuse(node, 'worker', node.worker.provider ?? DEFAULT_WORKER_PROVIDER);
+      refuse(node, 'audit', node.accept.audit?.provider);
     }
   }
 
@@ -210,22 +209,39 @@ export function nodeSummaries(plan: Plan): NodeSummary[] {
   });
 }
 
+// What is legal and still likely a mistake: `pleach validate` names each one and
+// exits 0. Pure.
+export function planWarnings(plan: Plan): string[] {
+  return [...implEndings(plan), ...unjoinedEnds(plan)];
+}
+
 // A phased node's GREEN gate is what proves the combined tree (base + red +
 // impl) passes the test. Phases that end on 'impl' never reach it, so the node
-// would close on a failing-test gate alone (ledger D13). That is a plan defect,
-// not an invalid plan — `pleach validate` names it and still exits 0. Pure.
-export function planWarnings(plan: Plan): string[] {
-  const warnings: string[] = [];
-  for (const node of plan.nodes) {
-    if (!('phases' in node.work)) continue;
-    const last = node.work.phases[node.work.phases.length - 1];
-    if (last?.phase === 'impl') {
-      warnings.push(
-        `node '${node.id}': phases end on impl — the green gate never runs, the combined tree is never proven`,
-      );
-    }
-  }
-  return warnings;
+// would close on a failing-test gate alone (ledger D13).
+function implEndings(plan: Plan): string[] {
+  return plan.nodes
+    .filter((n) => 'phases' in n.work && n.work.phases.at(-1)?.phase === 'impl')
+    .map(
+      (n) =>
+        `node '${n.id}': phases end on impl — the green gate never runs, the combined tree is never proven`,
+    );
+}
+
+// More separate ends than this reads as features nobody joined. It is a dial:
+// raise it if plans of truly separate work keep meeting the warning.
+const MOST_SEPARATE_ENDS = 3;
+
+// A node whose tests supply a missing piece themselves passes its gates while
+// the program never calls it (ledger D70). Only a node built on all of them can
+// run the assembled program.
+function unjoinedEnds(plan: Plan): string[] {
+  const ends = sinkIds(plan);
+  if (ends.length <= MOST_SEPARATE_ENDS) return [];
+  return [
+    `${ends.length} nodes end the plan and no node joins them: ${ends.join(', ')}. ` +
+      'Each is proven alone, so a feature nothing calls would still land. ' +
+      'If they belong to one program, add a node that needs them all, with an accept.smoke that runs it',
+  ];
 }
 
 // The audit diversity rule (binding prose), against the provider that will

@@ -3,7 +3,7 @@
 #
 # Ecosystems present in pleach:
 #   - bun            (root package.json — zod, plus the biome/tsc/types dev set)
-#   - github-actions (workflow action versions: checkout, setup-bun, the pages pair)
+#   - github-actions (workflow action versions: checkout, setup-bun)
 # Under the npm ecosystem every weekly run failed: it cannot update a bun.lock.
 version: 2
 updates:

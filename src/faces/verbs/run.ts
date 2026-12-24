@@ -6,7 +6,7 @@ import { landPlan } from '../../loop/land.ts';
 import { runPlan } from '../../loop/run-plan.ts';
 import type { Flags } from '../flags.ts';
 import { readPlan } from '../plan-file.ts';
-import { pleachVersion } from '../version.ts';
+import { pleachBuild } from '../version.ts';
 import { assertRedactionReady, depsFromFlags, redactionOf, teardownOnSignal } from '../wiring.ts';
 import { landOpts } from './land.ts';
 
@@ -50,7 +50,7 @@ export async function verbRun(planPath: string, flags: Flags): Promise<number> {
   let currentPlan = plan;
   const summary = await runPlan(plan, deps, {
     repoRoot: flags.repoRoot,
-    pleachVersion: await pleachVersion(),
+    pleachVersion: await pleachBuild(),
     redaction: redactionOf(flags),
     signal,
     // The contract's conductor default when neither flag nor plan caps it:

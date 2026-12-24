@@ -24,6 +24,16 @@ function firstSentence(v: unknown): string {
   return end === -1 ? text : text.slice(0, end + 1);
 }
 
+// What this run will do, and what it stands on: a resume that opened with the
+// plan's whole size had its reader waiting for the wrong count (D72).
+function runStart(e: Record<string, unknown>): string {
+  const verified = Array.isArray(e.alreadyVerified) ? e.alreadyVerified.map(s) : [];
+  const total = n(e.nodes);
+  const count = verified.length === 0 ? `${total}` : `${total - verified.length} of ${total}`;
+  const head = `pleach: running ${count} node(s) — ${firstSentence(e.goal)}`;
+  return verified.length === 0 ? head : `${head}\n  already verified: ${verified.join(', ')}`;
+}
+
 // issue #130: one line when a run leaves verified work on no remote, nothing
 // when it does not. No remote at all is its own fact, said instead of counted.
 function runEndLocalOnlyWarning(localOnly: unknown): string | null {
@@ -57,7 +67,7 @@ function landedLocalOnlyWarning(e: Record<string, unknown>): string | null {
 export function narrateEvent(e: Record<string, unknown>): string | null {
   switch (e.event) {
     case 'run-start':
-      return `pleach: running ${n(e.nodes)} node(s) — ${firstSentence(e.goal)}`;
+      return runStart(e);
     case 'node-start':
       return `▶ ${s(e.node)}: building`;
     case 'attempt-start': {

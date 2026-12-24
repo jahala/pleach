@@ -1,21 +1,14 @@
-# tend ⇄ conductor ⇄ umbel — verification report & build plan
+# pleach: the defect ledger
 
-**Status: verification round, post-ratification.** The build-spec v0.3 (`missoula/docs/bridge/tend-umbel-build-spec.md`)
-was ratified "build-ready" after five rounds. This document is the result of a three-way verification —
-spec ⟷ tend's actually-built bridge code ⟷ umbel's actually-shipped surface — plus an adversarial attack
-on the conductor loop. **Verdict: the spec's git/concurrency core is sound (several attacks refuted), but
-the system as specced+built cannot complete a multi-step feature, cannot resume across runs, and can
-commit unresolved conflict markers into verified branches.** The defects below must be ratified through
-the bridge channel (a v0.4 / conductor-spec v1.0) before the first conductor commit. Every defect becomes
-a failing test first.
+Every defect found in pleach, what caused it and what fixed it. Each item has an id that its tests cite
+(`// ledger: B2`) and that the changelog and commit messages use. A new defect gets the next free D number,
+and lands with a test that failed before its fix.
 
-Naming (proposed at time of writing, npm-checked — see §6): conductor → **pleach**, umbel → **rootstock**
-(rootstock was the leading candidate; **umbel was ultimately kept** — it is the current name). The working
-names pleach/tend/umbel are used throughout this repo.
+The first items (A, B, C, D1–D7) come from a review in June 2026 that compared the build spec with the
+code tend and umbel had at the time, before pleach had any of its own. Their file and line references are
+to that code. tend's successor is tend2, and umbel kept its name.
 
----
-
-## 1. Defect ledger
+## Defects
 
 Severity: ⛔ blocker · ⚠ serious · ◦ minor. Source: [adv] adversarial review, [code] verified against tend's
 built bridge, [umbel] verified against umbel source, [me] prior whole-system analysis.
@@ -205,7 +198,8 @@ checkpoint but have different lifetimes and trust domains.**
   `<git-dir>/pleach/worktrees/` (ownership unambiguous); SIGINT/SIGTERM tears down — no new launches,
   in-flight waits interrupted, nodes settle with evidence (`run-aborted`); `pleach clean` sweeps stale
   locks and orphaned pleach worktrees through git. Landed in PR #58; ledgered here after the fact
-  (2026-09-08 dogfood pass found the entry missing).
+  (2026-09-08 dogfood pass found the entry missing). Tests: `test/loop/abort.test.ts`,
+  `test/integration/clean.test.ts`.
 
 - **D13 ⚠ [field] A phased node commits once at close — the RED state never exists in history.**
   weed's bite kill report (umbrella Tried, 2026-09-06): `{test, phases}` work gates RED-must-fail
@@ -734,124 +728,50 @@ checkpoint but have different lifetimes and trust domains.**
   its retry, the gate ended there: the smokes listed after it never ran on the composition, and it landed.
   **Fix:** each smoke has one retry of its own, and the pass goes on. Test:
   `test/loop/land-stack-gates.test.ts`.
+- **D69 ◦ [issue #183] A marker refusal never said which file.** The run log prints the first line of a
+  gate's evidence, and the marker gate put its files on the lines after it. **Fix:** the files share the
+  first line. Test: `test/unit/narrate.test.ts`.
+- **D70 ◦ [issue #181] A plan of many separate ends landed features nothing calls.** Each node's own
+  tests supplied the missing piece, every gate passed, and the assembled program never ran one of them.
+  **Fix:** `pleach validate` warns when more than three nodes end a plan, names them and suggests a
+  joining node whose smoke runs the program. It stays a warning, because separate work is legitimate;
+  three is a dial (`MOST_SEPARATE_ENDS`). Test: `test/unit/validate-sinks.test.ts`.
+- **D71 ⚠ [issue #185] A rebuild stood on the stack of the refused landing, and work that had landed
+  since conflicted it again.** With several plans landing on one branch the pinned stack is old as soon
+  as another plan lands, so the rebuilt node met that work only at its own landing. **Fix:** the branch's
+  tip at run time is merged onto the stack before the group's own work, and `land-rebuild` records it as
+  `tip`. Tests: `test/loop/land-rebuild.test.ts`, `test/e2e/land-rebuild.test.ts`.
+- **D72 ⚠ [issues #86, #87] A resume opened with the wrong count, named no build, and called finished
+  work skipped.** The first line said `running 7 node(s)` when two were already verified. A node whose
+  close the ledger only implies (a dependent's commit holds it) was worse off: the run reported it
+  `closed` as if it had built it, and `pleach status` read it `skipped`, so `pleach wait` exited 1 after
+  a run that had succeeded. The receipts named the release, which between two releases says nothing
+  about which code ran. **Fix:** `run-start` carries `alreadyVerified`, implied closes included, and
+  `pleachVersion` with the commit of the checkout pleach ran from (`1.0.0+a5c7b4f`, `.dirty` when its
+  source was edited); the receipts carry the same. Tests: `test/loop/resume-says-what-runs.test.ts`,
+  `test/integration/source-build.test.ts`, `test/unit/narrate.test.ts`.
+- **D73 ◦ [issue #156] An unknown provider read as the plan's mistake.** The refusal listed the
+  providers it knew and never said that no config had been read, which is where the missing one was
+  defined. **Fix:** the refusal says which config the list was read from, or that none was and that
+  `--config` names one. Test: `test/e2e/casts.test.ts`.
+- **D74 ◦ [issue #71] Every worker session on the machine was called `pl-<hex>`.** `umbel ls` lists
+  them all, so three conductors at once gave a list nobody could read, and an operator killed two
+  sessions of another run. **Fix:** the loop tells the runner which plan and node a worker is for, and
+  umbel's sessions are named `pl-<plan>-<node>-<hex>`. A cast (D36) rebuilt the spawn request from
+  the four fields it knew, so its workers would have lost the name; it now hands everything else on,
+  and a runner written as a class keeps its `reap` behind a cast. Tests: `test/unit/umbel-seam.test.ts`,
+  `test/loop/worker-session.test.ts`, `test/unit/cast.test.ts`, `test/integration/config-resolve.test.ts`.
+- **D75 ◦ [issue #179] Nothing in pleach let go of a quarantine branch.** After a run was stopped and
+  done again with `--fresh`, `quarantine/<id>` held work nobody needed, `pleach clean` said there was
+  nothing to clean, and a conductor whose hooks forbid deleting a branch had to leave it to a person.
+  **Fix:** `pleach clean --quarantine` removes a branch once a later close of the node has taken its
+  place. It asks the receipts, never the branch's age: the tip must be a tree a receipt recorded, and
+  every doubt keeps the branch and says why. The repository's hooks run. Tests:
+  `test/unit/quarantine.test.ts`, `test/e2e/clean-quarantine.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 
 `--detach` fan-out (two detached worktrees at one commit are legal); the closed-add-then-dispose-inside-
 the-inflight-promise ordering (single-process); `Promise.race` never sees a rejection (since refuted, D59); the semaphore;
 the cross-provider audit blocking worker-forged audit reports; **zero schema drift** (the drift-guard test
-mechanically pins `plan.ts` to spec §1 byte-for-byte, `.prefault({})` included). Also ahead of schedule:
-**`tend audit` is fully built** (`src/cli/audit.ts` in missoula/tend — not a pleach path; pleach's
-audit-egress equivalent is `src/core/audit-egress.ts`; compute/apply split enforced by static import-guard
-tests; delimited ` ```tend-audit-result ` block + `extractJson` recovery) — the §7 roadmap item is done.
-
----
-
-## 2. Conductor — spec deltas for v1.0 (supersedes spec §2/§3 reference impl)
-
-The conductor becomes its own package (the third leg; hosts the schema; both seams injected). Design
-changes, mapping to the ledger:
-
-1. **Close semantics (A1/A2):** audit nodes → tend decides; non-audit nodes → conductor closes on
-   done + smoke-pass + marker-check-pass. Node granularity per A2's fix (step nodes + terminal
-   per-feature integration/audit node).
-2. **Branch/status atomicity (B1/B2):** commitBranch before emitVerdict; SHA persisted via
-   `evidence.diffRef`; `readClosed → Map<id, sha|null>`; baseRef fallback chain; startup reconciliation.
-3. **Gate hardening (C1–C5):** marker check before audit + commit; scoped staging from `filesTouched`;
-   `Node.setup` install hook; untruncated audit egress + `AuditParseError` row (re-audit only); tend reads
-   from outside worker-writable paths; verify created-ref SHAs.
-4. **Feedback loop (A3):** retry-with-evidence re-prompts; audit-fail retryable with reasons.
-5. **Robustness (B4, D1–D3, D7):** lockfile; `policy.timeoutMs` threaded everywhere; `validatePlan`;
-   arg-array exec; defensive copies; run journal (JSONL) from day one.
-6. **Schema changes** (frozen schema — bump via the spec doc, both vendored copies + drift tests move
-   together): `Node.setup?: string`; `policy.timeoutMs?: number`; `Verdict.status += 'blocked'`;
-   document `budget/reauditWhen/closes` as v1-inert.
-
-Build order inside the conductor repo (test-first, per §6 of the old spec + new cases):
-schema vendoring + drift test → `validatePlan` → isolate (detach/merge/markers/setup/dispose; fan-out +
-concurrency-invariant + junk-staging + marker tests) → seam stubs → `runPlan` loop (close paths, retry
-ladder, timeouts, lockfile, reconciliation) → live seams → **the proof run** (one honest-partial,
-multi-step feature — chosen precisely because it trips A1+A2 if they're mis-fixed).
-
-## 3. umbel change plan
-
-Phase R1 — seam blockers (before the conductor's live-seam step):
-1. **`wait --json`**: structured `{reason, message, paneSnapshot?}` on stdout (CLI is the seam's
-   transport; exit codes alone conflate input/idle — both 126 today).
-2. **MCP `sinceMtime` hole**: add to `VerbSchemas.wait`, thread through `umbel_wait` (keystone-correctness
-   fix regardless of the bridge).
-3. **`allowedTools` honest-or-error**: hard error on providers where it's unimplemented (codex/gemini/
-   opencode) instead of silent no-op; investigate codex's native sandbox/approval flags as the real
-   implementation (the auditor is codex).
-4. **Verify the codex extractor** against real transcripts (smoke-gated); claude is already
-   high-confidence. Evidence quality is gate quality.
-5. Exit-code split for input vs idle; document the exit-code table in `--help`.
-
-Phase R2 — hygiene (from the standalone audit; do alongside): fs-state tmp-file `randomBytes`;
-malformed-JSONL handling aligned between `jsonl.ts` and providers; `WorkflowCycleError → exit 2`;
-inline MCP schemas (`actions`/`diff`/`logs`) moved into `VerbSchemas`; stale `claude.ts` re-export and
-`types.ts` "structural placeholders" comment removed; the three vacuous tests + permissive wait
-assertions fixed.
-
-Phase R3 — trust layer (the conductor is the customer, in its order): telemetry (`compacted` first →
-lights up tend's dormant `reauditWhen`) → `invoke --accept --schema` (absorbs the conductor's per-node
-gate/retry loop; conductor slims to scheduling + git + ingestion) → `keys`/interrupt → self-healing
-resume.
-
-## 4. tend change plan
-
-Phase T1 — bridge correctness:
-1. **Node granularity fix (A2)**: generator emits step nodes audit-free + terminal per-feature
-   integration node carrying `accept.audit` + `needs:[steps]`. Decide and ratify via the bridge channel
-   first (it changes what the ingester receives).
-2. **SHA persistence (B1)**: `emitVerdict` stores `evidence.diffRef` (commit SHA) on the feature's audit
-   record; `readClosed` returns `Map<id, sha|null>`.
-3. Multi-`needs` conflict prose in the generator (already a named §8 build note).
-4. Spec-to-code reconciliation: `emitVerdict(v, source)` signature; `readCatalog` naming; the
-   status-omission-on-non-pass behavior (code is more correct than spec — spec moves).
-
-Phase T2 — already-promised roadmap: structured `negctrl` on stored `AuditVerdict` (tightens the gate to
-no-pass-without-discrimination in stored form); drift→bets skill (consume `AuditDrift.action`).
-
-## 5. Process
-
-The spec said "no v0.4 — next artifact is code." Verification found blockers, so the honest move is one
-more ratification pass — **conductor spec v1.0** (this document's §2 deltas + schema bump), run through
-the same bridge-conversation channel so both sides re-converge, then code with every ledger item as a
-failing test first. The proof run remains the milestone and the demo.
-
----
-
-## 6. Naming (garden suite) — checked against npm 2026-06-12
-
-First-choice candidates died on availability: **trellis** is taken AND `trellis-cli` is a same-category
-product ("planning and build harness for AI… works with Claude Code, OpenCode, and Codex") — avoid the
-word entirely; **arbor** is taken (a build CLI), `arbor-cli` is a version-control CLI, and npm's own
-installer library is famously `@npmcli/arborist` — muddy. Also taken: graft, sow, stake, cane, cloche,
-twine, tendril, dibber, drill, obelisk, pergola, orchard, coppice, holdfast, scion, espalier (placeholder
-squat). **Free on npm:** `pleach`, `rootstock`, `parterre`, `copse`, `almanac`, `withy`, `sward`,
-`furrow`, `plotplot` (the suite name itself!), and — notably — `umbel`.
-
-Recommended pairing:
-
-- **conductor → `pleach`** (FREE) — *pleaching* is the craft of training and interweaving living branches
-  into a single structure (pleached hedges, interlaced canopies). The conductor's core mechanic *is*
-  interweaving branches — git branches of living work — into one verified canopy, with gates as the
-  pruning. Short, verby (`pleach run plan.json`), pronounceable ("pleech"), and a more precise metaphor
-  than arbor was.
-- **umbel → `rootstock`** (FREE) — the hardy, neutral stock any vendor's scion is grafted onto: the stock
-  provides the reliability, the scion varieties (providers) churn season to season, and the graft union
-  (the adapter) absorbs the difference. This is the positioning thesis ("anchor identity to the contract,
-  not the substrate; adapters absorb vendor churn") rendered as horticulture. Caveat to weigh: Rootstock
-  (RSK) is a known Bitcoin sidechain brand — different category, but it pollutes search. Fallbacks:
-  **`withy`** (the flexible willow tie binding a plant to its stake — obscure but free and short), or
-  simply **keep `umbel`** (free on npm) and let the suite story live at the pleach/tend layer.
-
-Suite note: `tend` itself is taken on npm (hence `tend-cli`), so a consistent alternative is claiming the
-free **`plotplot`** scope and shipping `@plotplot/pleach`, `@plotplot/rootstock`, `@plotplot/tend` with
-short binary names. The contract package, if it wants a garden name: **`furrow`** (free — the row the
-sowing must fit). Homebrew/GitHub-org diligence still to do once names are picked.
-
-The layer story: **tend** decides what the garden should bear; **pleach** interweaves the branches into
-one verified canopy; **rootstock** holds each graft steady while scion varieties come and go; the agents
-are the plants; git + tmux are the soil.
+mechanically pins `plan.ts` to spec §1 byte-for-byte, `.prefault({})` included).

@@ -1,4 +1,4 @@
-import type { ConductorDeps, Worker } from './deps.ts';
+import type { ConductorDeps, Worker, WorkerJob } from './deps.ts';
 
 // ── session bookkeeping (#115) ─────────────────────────────────────────────
 //
@@ -23,4 +23,15 @@ export async function journalWorkerKilled(
 ): Promise<void> {
   if (worker === null || worker.session === undefined) return;
   await deps.journal.append({ event: 'worker-killed', node: nodeId, session: worker.session });
+}
+
+// The deps a node is worked with, where every worker it spawns, builder or
+// auditor, is spawned under its name (D74).
+export function hiringFor(deps: ConductorDeps, job: WorkerJob): ConductorDeps {
+  const { runner } = deps;
+  return {
+    ...deps,
+    // Spawning is all the loop asks of a runner.
+    runner: { spawnWorker: (spec) => runner.spawnWorker({ ...spec, job }) },
+  };
 }

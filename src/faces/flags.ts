@@ -40,6 +40,7 @@ export interface Flags {
   now: boolean;
   quiet: boolean;
   dryRun: boolean;
+  quarantine: boolean;
   node?: string;
   timeoutSeconds?: number;
   runnerKind?: 'umbel' | 'direct-cli';
@@ -69,6 +70,7 @@ function defaults(): Flags {
     now: false,
     quiet: false,
     dryRun: false,
+    quarantine: false,
   };
 }
 
@@ -285,6 +287,12 @@ export const FLAGS: Readonly<Record<string, FlagSpec>> = {
     verbs: ['clean'],
     set: (flags) => {
       flags.dryRun = true;
+    },
+  },
+  '--quarantine': {
+    verbs: ['clean'],
+    set: (flags) => {
+      flags.quarantine = true;
     },
   },
   '--check': {

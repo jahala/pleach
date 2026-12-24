@@ -72,7 +72,8 @@ pleach validate <plan.json>     Parse and validate; print the topo order
 pleach schema                   Emit the plan contract as JSON Schema
 pleach receipt <node>           Verify a settled node's close receipt
 pleach clean                    Sweep a killed run's stale locks, orphaned worktrees and the
-                                worker sessions its journal names (--dry-run lists without changing)
+                                worker sessions its journal names (--dry-run lists without changing,
+                                --quarantine also drops failed trees a later close has replaced)
 ```
 
 `pleach --help` carries every flag, default and exit code.
@@ -108,7 +109,7 @@ tree on `quarantine/<id>` and writes a receipt.
 | A worker is stuck | It writes `BLOCKED.md` and is not asked again |
 | A git hook refuses the commit | Gate verdict like any other; tree kept on a snapshot no hook can refuse |
 | A git hook changes the commit | The node fails; nothing a gate did not judge is published |
-| A landing conflicts | Every conflicting sink is pinned at `refs/pleach/rebuild/<id>` and rebuilt on the landed stack by the next `pleach run` — as one group, in plan order — never merged by hand |
+| A landing conflicts | Every conflicting sink is pinned at `refs/pleach/rebuild/<id>` and rebuilt by the next `pleach run` on the landed stack plus whatever has landed since, as one group in plan order, never merged by hand |
 | A seam throws mid-node | Settles under `seam:<lane>`; the verdict names the next step |
 | The journal loses lines | Reported as `journal-gap` at the next run; each run keeps its own copy |
 | A worker or gate prints a secret | Redacted (`[REDACTED]`) before it reaches the journal, the log or a receipt |
