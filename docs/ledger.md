@@ -715,6 +715,14 @@ checkpoint but have different lifetimes and trust domains.**
   (`haltedMidCommand`), and the node settles `aborted` with `gate.ran: '<gate>:aborted'`, unretried, the
   gate's half-done writes rewound before its tree is kept. Tests: `test/loop/abort-settles.test.ts`,
   `test/e2e/teardown.test.ts`.
+- **D66 ⚠ [audit] The merges that make a node's tree ran the repository's hooks, and nothing read a
+  refusal.** With a `commit-msg` hook that refuses git's own merge message, or a `pre-commit` hook that
+  refuses conflict markers, the merge stayed half done: a node with one more dependency could not start
+  (`You have not concluded your merge`), and one without had a base that lacked verified work, which the
+  gates then read as the builder's. **Fix:** these merges run no hook, as the quarantine does not (D21):
+  a hook gates what the repository publishes, and nothing here is published. A merge that cannot be
+  committed is an error. A landing's merges still run every hook. Test:
+  `test/integration/isolate-hooks.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

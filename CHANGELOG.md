@@ -29,6 +29,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - A run no longer exits half-way on Bun 1.5 when its runner works in-process (D63).
 - A flag the verb does not read is refused, naming the verbs that do. It used to be accepted and ignored (D64).
 - `pleach stop --now` and Ctrl-C end a gate that is running. It used to run to its own end, then once more (D65).
+- A repository hook that refuses a merge no longer breaks the tree a node starts from (D66).
 - Gates check the same rules in pleach's worktrees as on the branch: worktrees moved out of `.git/` to `~/.cache/pleach/worktrees` (or `$PLEACH_WORKTREE_HOME`). A node whose gates need packages installs them in `setup` (D55).
 - A worker spawn that fails before any work is retried without spending an attempt (D56).
 - One land pins every conflicting node, and one run rebuilds them all, so siblings that share a file land in one cycle (D57).
