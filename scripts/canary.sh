@@ -44,6 +44,9 @@ fi
 
 REPO="$(mktemp -d -t pleach-canary.XXXXXX)"
 trap 'rm -rf "$REPO" 2>/dev/null || true' EXIT
+# Everything the run leaves goes with the repository.
+export PLEACH_WORKTREE_HOME="$REPO/.git/canary-worktrees"
+SUMMARY="$REPO/.git/canary-summary.json"
 
 cp -R "$FIXTURE/." "$REPO/"
 git -C "$REPO" init -q
@@ -58,12 +61,12 @@ echo "canary: validate" >&2
 bun "$ROOT/src/main.ts" validate "$RESOLVED_PLAN" > /dev/null
 
 echo "canary: run (verifier: $VERIFY_BIN)" >&2
-bun "$ROOT/src/main.ts" run "$RESOLVED_PLAN" --repo-root "$REPO" > /tmp/pleach-canary-summary.json
+bun "$ROOT/src/main.ts" run "$RESOLVED_PLAN" --repo-root "$REPO" > "$SUMMARY"
 
-FAILED=$(jq -r '.failed | length' /tmp/pleach-canary-summary.json)
-CLOSED=$(jq -r '.closed | length' /tmp/pleach-canary-summary.json)
+FAILED=$(jq -r '.failed | length' "$SUMMARY")
+CLOSED=$(jq -r '.closed | length' "$SUMMARY")
 if [ "$FAILED" != "0" ] || [ "$CLOSED" = "0" ]; then
-  echo "canary: RED — closed=$CLOSED failed=$FAILED (summary: /tmp/pleach-canary-summary.json)" >&2
+  echo "canary: RED — closed=$CLOSED failed=$FAILED: $(cat "$SUMMARY")" >&2
   exit 1
 fi
 
