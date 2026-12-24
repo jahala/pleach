@@ -305,8 +305,13 @@ not ask again. A runner that cannot name its sessions (for example `direct-cli`)
 clean continues with the rest.
 
 The order is unchanged: stale locks first; while any live lock exists a run may be in flight, so
-clean touches nothing else and exits 3. `--dry-run` lists the locks, sessions and worktrees it would
-act on, and changes nothing.
+clean touches nothing else and exits 3. `--dry-run` lists what it would act on, and changes nothing.
+
+A failed node's tree is never removed unasked. `pleach clean --quarantine` also goes through the
+`quarantine/<id>` branches and removes each one whose place a later close of the same node has taken:
+the node closed, or failed again and kept a newer tree. It removes only a branch pleach wrote and
+nobody has moved since, never one that is checked out, and prints why each other branch stays. The
+sha of a removed branch is printed and journaled, and every receipt is kept.
 
 ## A receipt survives a rebase or squash, or says it is orphaned
 

@@ -131,8 +131,9 @@ Flags (audit-wrap):
   --check ID              The check id the verdict block reports (default: the command text)
 
 Flags (clean):
-  --dry-run               List the stale locks, worker sessions and worktrees that would be
-                          swept, without changing anything
+  --quarantine            Also remove each quarantine/<id> branch a later close of the node
+                          has replaced. A branch that stays says why; receipts stay too.
+  --dry-run               List what would be swept, without changing anything
 
 Landing: verified work is published as node/<id> branches; \`pleach land\` merges
 the plan's sinks onto the branch checked out in --repo-root. It refuses unless

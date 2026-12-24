@@ -72,7 +72,8 @@ pleach validate <plan.json>     Parse and validate; print the topo order
 pleach schema                   Emit the plan contract as JSON Schema
 pleach receipt <node>           Verify a settled node's close receipt
 pleach clean                    Sweep a killed run's stale locks, orphaned worktrees and the
-                                worker sessions its journal names (--dry-run lists without changing)
+                                worker sessions its journal names (--dry-run lists without changing,
+                                --quarantine also drops failed trees a later close has replaced)
 ```
 
 `pleach --help` carries every flag, default and exit code.

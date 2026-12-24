@@ -765,6 +765,13 @@ checkpoint but have different lifetimes and trust domains.**
   sessions of another run. **Fix:** the loop tells the runner which plan and node a worker is for, and
   umbel's sessions are named `pl-<plan>-<node>-<hex>`. Tests: `test/unit/umbel-seam.test.ts`,
   `test/loop/worker-session.test.ts`.
+- **D75 ◦ [issue #179] Nothing in pleach let go of a quarantine branch.** After a run was stopped and
+  done again with `--fresh`, `quarantine/<id>` held work nobody needed, `pleach clean` said there was
+  nothing to clean, and a conductor whose hooks forbid deleting a branch had to leave it to a person.
+  **Fix:** `pleach clean --quarantine` removes a branch once a later close of the node has taken its
+  place. It asks the receipts, never the branch's age: the tip must be a tree a receipt recorded, and
+  every doubt keeps the branch and says why. The repository's hooks run. Tests:
+  `test/unit/quarantine.test.ts`, `test/e2e/clean-quarantine.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 
