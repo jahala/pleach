@@ -49,6 +49,10 @@ export interface Isolation {
   dispose: () => Promise<void>;
 }
 
+// What a gate that asks "what did the builder change" is given: the tree, and
+// the verified commit it was made from.
+export type JudgedTree = Pick<Isolation, 'cwd' | 'base'>;
+
 // A built-but-unpublished land stack: every sink merged in a throwaway
 // worktree at the target branch's tip. The loop gates in `cwd`, then either
 // publishes (ff-only) or disposes without a trace. Gate commands MAY write to
@@ -65,14 +69,21 @@ export interface LandStack {
   dispose(): Promise<void>;
 }
 
-export interface IsolateSeam {
+// The tree a node is built in.
+export interface NodeTrees {
   // Detached worktree at `start.base` with `start.work` merged on top. Normal conflicts
   // are KEPT (markers + conflictFiles); a catastrophic merge (bad ref,
   // unrelated histories) self-cleans and throws IsolateCatastrophicError.
   isolate(node: Node, start: IsolateStart): Promise<Isolation>;
-  // Paths (relative to cwd) of tracked-or-staged files containing conflict
-  // markers. Empty array = the marker gate passes (ledger C1).
-  scanMarkers(cwd: string): Promise<string[]>;
+}
+
+// What a builder left in a tree, and staging it.
+export interface WorkingTree {
+  // Paths (relative) with uncommitted changes — tracked modifications plus
+  // untracked-unignored files. The loop's staging fallback when the worker
+  // manifest is unavailable; combined with never re-staging at commit time it
+  // keeps auditor droppings out of verified commits (ledger S1/C2).
+  changedFiles(cwd: string): Promise<string[]>;
   // Which of `paths` this worktree's git ignores, verbatim as given. The other
   // half of collection (ledger D14): `git add` of an ignored path exits 1 and
   // killed FINISHED nodes (#74/#76), so ignored paths are set aside before
@@ -80,6 +91,26 @@ export interface IsolateSeam {
   // removed anything outside the tree. Nothing ignored is an answer, not an
   // error.
   ignored(cwd: string, paths: readonly string[]): Promise<string[]>;
+  // Scoped staging — only the given paths, never `git add -A` (ledger S1).
+  stage(cwd: string, files: readonly string[]): Promise<void>;
+  // The paths the index holds against HEAD after staging (D19) — what the
+  // close will commit, which is not always what staging was handed: a path a
+  // worker names but never changed stages nothing. The receipt counts this.
+  stagedPaths(cwd: string): Promise<string[]>;
+  // What the index holds against `base` (an Isolation's own), so work already
+  // committed in the tree is judged with the rest (D61): the paths, a rename
+  // counted under both names; the diff text; the per-file line counts. The raw
+  // material of the hygiene gate (§E) and the gate-integrity rule (SEC4a).
+  // Read-only; called after scoped staging.
+  changedSince(cwd: string, base: string): Promise<string[]>;
+  diffSince(cwd: string, base: string): Promise<string>;
+  numstatSince(
+    cwd: string,
+    base: string,
+  ): Promise<{ file: string; added: number; deleted: number }[]>;
+  // Paths (relative to cwd) of tracked-or-staged files containing conflict
+  // markers. Empty array = the marker gate passes (ledger C1).
+  scanMarkers(cwd: string): Promise<string[]>;
   // The worktree's friction journal, or null when there is none (D14). The
   // month files weeder/tend2 write directly in `.plotplot/friction/`
   // (`<yyyy-mm>.jsonl` — never the ledger's own `state/` or `hotspots.json`),
@@ -92,28 +123,10 @@ export interface IsolateSeam {
   // be finished here; the loop reads it as the attempt's verdict. Only the
   // root counts — a BLOCKED.md elsewhere is ordinary work.
   readBlocked(cwd: string): Promise<string | null>;
-  // Scoped staging — only the given paths, never `git add -A` (ledger S1).
-  stage(cwd: string, files: readonly string[]): Promise<void>;
-  // What the index holds against `base` (an Isolation's own), so work already
-  // committed in the tree is judged with the rest (D61): the paths, a rename
-  // counted under both names; the diff text; the per-file line counts. The raw
-  // material of the hygiene gate (§E) and the gate-integrity rule (SEC4a).
-  // Read-only; called after scoped staging.
-  changedSince(cwd: string, base: string): Promise<string[]>;
-  diffSince(cwd: string, base: string): Promise<string>;
-  numstatSince(
-    cwd: string,
-    base: string,
-  ): Promise<{ file: string; added: number; deleted: number }[]>;
-  // The paths the index holds against HEAD after staging (D19) — what the
-  // close will commit, which is not always what staging was handed: a path a
-  // worker names but never changed stages nothing. The receipt counts this.
-  stagedPaths(cwd: string): Promise<string[]>;
-  // Paths (relative) with uncommitted changes — tracked modifications plus
-  // untracked-unignored files. The loop's staging fallback when the worker
-  // manifest is unavailable; combined with never re-staging at commit time it
-  // keeps auditor droppings out of verified commits (ledger S1/C2).
-  changedFiles(cwd: string): Promise<string[]>;
+}
+
+// A whole tree written down, so what changed it can be named and undone.
+export interface TreeRecords {
   // Record the whole working tree as a git tree object (issue #131), written
   // through a TEMPORARY index so the real index and staging are untouched.
   // Untracked files are included and `.gitignore` respected. Returns the tree
@@ -132,6 +145,10 @@ export interface IsolateSeam {
   // writing surface stays, so settle still collects the friction journal. The
   // real index is untouched throughout. Returns the restored paths.
   restoreTree(cwd: string, tree: string): Promise<string[]>;
+}
+
+// What pleach writes into history.
+export interface Commits {
   // Commit what is staged on the detached HEAD, moving NO branch — the phase
   // seal (D13). The red state must exist in history before impl is prompted,
   // but nothing is published before settle, so the close's commit stacks on
@@ -144,9 +161,6 @@ export interface IsolateSeam {
   // not move. A branch checked out in any worktree is refused like
   // commitBranch refuses it ('used by worktree') — never moved under its owner.
   snapshot(cwd: string, branch: string, message: string): Promise<{ sha: string }>;
-  // Resolve a ref to a commit SHA in the repo containing `cwd`; null if the
-  // ref does not exist (ledger B1 — the baseRef fallback chain).
-  refSha(cwd: string, ref: string): Promise<string | null>;
   // Set a ref under refs/pleach/ (issue #116): the land-conflict pin keeps the
   // stack commit alive after the throwaway worktree goes, through `git
   // update-ref` the way snapshot writes refs. No hook runs.
@@ -154,6 +168,13 @@ export interface IsolateSeam {
   // Delete a ref under refs/pleach/ — clearing the rebuild pin when the node
   // publishes. A ref that is already gone is an answer, not an error.
   deleteRef(cwd: string, ref: string): Promise<void>;
+}
+
+// What history already says. Nothing here writes.
+export interface History {
+  // Resolve a ref to a commit SHA in the repo containing `cwd`; null if the
+  // ref does not exist (ledger B1 — the baseRef fallback chain).
+  refSha(cwd: string, ref: string): Promise<string | null>;
   // Full commit message (subject + body) of `ref`; null when it doesn't
   // resolve. The receipt verb reads the receipt-sha256 trailer from it (§D).
   commitMessageOf(cwd: string, ref: string): Promise<string | null>;
@@ -162,6 +183,10 @@ export interface IsolateSeam {
   // what the interrupted attempt was holding when its tree was quarantined
   // (D17) — the worker is about to continue inside that work.
   commitStat(cwd: string, ref: string): Promise<string | null>;
+  // The committer timestamp (unix seconds) of commit `ref`; null when it
+  // doesn't resolve. Recorded as the receipt's close time, the bound of the
+  // landed-history search (issue #105).
+  commitTime(cwd: string, ref: string): Promise<number | null>;
   // Is `ancestor` an ancestor of (or equal to) `descendant` (D17)? The resume
   // asks it to tell a conductor's commit on top of a quarantined tree (kept)
   // from a branch rewritten or moved elsewhere (refused). False when it is not
@@ -174,10 +199,6 @@ export interface IsolateSeam {
   // `diffRef` so verify can re-locate the work on the landed history after a
   // rebase or squash (issue #105).
   commitPatchId(cwd: string, ref: string): Promise<string | null>;
-  // The committer timestamp (unix seconds) of commit `ref`; null when it
-  // doesn't resolve. Recorded as the receipt's close time, the bound of the
-  // landed-history search (issue #105).
-  commitTime(cwd: string, ref: string): Promise<number | null>;
   // The commits on the checked-out branch (HEAD) whose stable patch-id equals
   // `patchId`, among commits with committer date at or after `sinceEpoch` (unix
   // seconds), each with its full message. Empty when none match. The `--since`
@@ -187,6 +208,17 @@ export interface IsolateSeam {
     patchId: string,
     sinceEpoch: number,
   ): Promise<{ sha: string; message: string }[]>;
+  // issue #130: what exists only on this machine, read over local git only (no
+  // network). localOnlyFacts gathers the node/* branches, the commits reachable
+  // from any remote-tracking ref, and the remote count; branchUpstream reports
+  // a branch's upstream and how far ahead of it the branch is. Both feed the
+  // pure src/core/local-only.ts.
+  localOnlyFacts(repoRoot: string): Promise<LocalOnlyFacts>;
+  branchUpstream(repoRoot: string, branch: string): Promise<BranchUpstream>;
+}
+
+// The merge of verified work onto the owner's branch.
+export interface Landing {
   // Land verified refs onto the branch checked out in repoRoot (ledger B3).
   // Builds the merges in a throwaway detached worktree; the checkout is only
   // ever touched by a final `merge --ff-only`, so a conflict (LandConflictError),
@@ -196,14 +228,17 @@ export interface IsolateSeam {
   // hand the loop its cwd for the land gate, publish only on explicit call
   // (ff-only, the sole touch on the checkout).
   landStack(repoRoot: string, refs: readonly string[]): Promise<LandStack>;
-  // issue #130: what exists only on this machine, read over local git only (no
-  // network). localOnlyFacts gathers the node/* branches, the commits reachable
-  // from any remote-tracking ref, and the remote count; branchUpstream reports
-  // a branch's upstream and how far ahead of it the branch is. Both feed the
-  // pure src/core/local-only.ts.
-  localOnlyFacts(repoRoot: string): Promise<LocalOnlyFacts>;
-  branchUpstream(repoRoot: string, branch: string): Promise<BranchUpstream>;
 }
+
+// The repository as the loop sees it. A step that needs one part of it asks for
+// that part.
+export interface IsolateSeam
+  extends NodeTrees,
+    WorkingTree,
+    TreeRecords,
+    Commits,
+    History,
+    Landing {}
 
 export interface WorkerResult {
   // Read UNTRUNCATED — audit-result egress depends on it (ledger C4).

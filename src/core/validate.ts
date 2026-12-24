@@ -40,14 +40,8 @@ export function validatePlan(
 
   // Check model-diversity rule
   for (const node of plan.nodes) {
-    if (node.accept.audit) {
-      const workerProvider = node.worker.provider ?? DEFAULT_WORKER_PROVIDER;
-      if (node.accept.audit.provider === workerProvider) {
-        reasons.push(
-          `node '${node.id}': audit provider '${node.accept.audit.provider}' must differ from worker provider (model diversity rule)`,
-        );
-      }
-    }
+    const refusal = auditDiversityRefusal(node, node.worker.provider ?? DEFAULT_WORKER_PROVIDER);
+    if (refusal !== undefined) reasons.push(refusal);
   }
 
   // Provider gate (issue #146): the face passes the runner's providers plus the
@@ -232,4 +226,13 @@ export function planWarnings(plan: Plan): string[] {
     }
   }
   return warnings;
+}
+
+// The audit diversity rule (binding prose), against the provider that will
+// build: an auditor may never be the builder. The loop asks again before a
+// fallback takes over, because the rule is about who ran, not about what the
+// plan said. The refusal, or undefined when the rule holds.
+export function auditDiversityRefusal(node: Node, provider: string): string | undefined {
+  if (node.accept.audit?.provider !== provider) return undefined;
+  return `node '${node.id}': audit provider '${provider}' must differ from the build provider (model diversity rule)`;
 }

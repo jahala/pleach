@@ -4,7 +4,7 @@
 // leaking" (credentials in added lines), "verified but destructive" (a file
 // mostly deleted without the worker saying so). High precision over recall —
 // a noisy gate gets disabled by its users, which is worse than a narrow one.
-// All failures are retryable with evidence; run-node owns routing.
+// All failures are retryable with evidence; the ladder owns routing.
 
 export interface HygieneInput {
   workKind: 'prompt' | 'phases' | 'command';

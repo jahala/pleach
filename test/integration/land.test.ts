@@ -89,6 +89,24 @@ describe('isolate seam — land', () => {
     expect(await gitIn(repo, 'show', 'HEAD:b.txt')).toBe('b');
   });
 
+  // ledger: D67 — a gate runs in the stack, and what it committed there landed
+  // with the work, judged by nothing.
+  test('what lands is the stack that was built, not a commit a gate added to it', async () => {
+    await resolveDefault();
+    const sha = await nodeBranch('node/one', 'one.txt', 'one\n');
+    const stack = await createIsolateSeam(exec, repo).landStack(repo, ['node/one']);
+    try {
+      await writeFile(join(stack.cwd, 'gate.txt'), 'a gate wrote this\n');
+      await gitIn(stack.cwd, 'add', 'gate.txt');
+      await gitIn(stack.cwd, 'commit', '-m', 'by a gate');
+
+      expect((await stack.publish()).sha).toBe(sha);
+    } finally {
+      await stack.dispose();
+    }
+    expect(await gitIn(repo, 'ls-tree', '--name-only', 'HEAD')).not.toContain('gate.txt');
+  });
+
   test('conflicting sinks refuse to land and leave the repo untouched', async () => {
     await resolveDefault();
     await nodeBranch('node/a', 'same.txt', 'version a\n');

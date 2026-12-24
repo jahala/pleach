@@ -1,6 +1,12 @@
 import type { GateFault } from './classify.ts';
 import type { HygieneFailure } from './hygiene.ts';
 
+// The command line itself is wrong: nothing was read, so nothing was refused by
+// a gate.
+export class UsageError extends Error {
+  readonly name = 'UsageError';
+}
+
 export class PlanInvalidError extends Error {
   readonly name = 'PlanInvalidError';
   readonly reasons: string[];
@@ -124,6 +130,18 @@ export class GateCannotRunError extends Error {
     this.output = output;
     this.exitCode = exitCode;
     this.fault = fault;
+  }
+}
+
+// The run was halted while this gate ran (D65), so its exit code reports the
+// teardown and says nothing about the work.
+export class GateHaltedError extends Error {
+  readonly name = 'GateHaltedError';
+  readonly gate: GateKind;
+
+  constructor(gate: GateKind) {
+    super(`gate '${gate}' was halted with the run`);
+    this.gate = gate;
   }
 }
 

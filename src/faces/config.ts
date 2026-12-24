@@ -199,10 +199,6 @@ export interface BuildDepsOpts {
   redaction?: Redaction;
 }
 
-// Assemble a ConductorDeps for runPlan from the four pleach-owned seams
-// (exec/isolate/lock/journal) plus the two adapters you bring. The library
-// counterpart to the CLI's wiring: supply a runner + ledger (from resolveSeams,
-// or any RunnerSeam/LedgerSeam) and hand the result to runPlan.
 // The receipt verb's slim composition — no runner or ledger needed to verify
 // a settled node's receipt against the local repo.
 export function receiptDeps(repoRoot: string): Pick<ConductorDeps, 'receipts' | 'isolate'> {
@@ -212,9 +208,16 @@ export function receiptDeps(repoRoot: string): Pick<ConductorDeps, 'receipts' | 
   };
 }
 
+export function defaultJournalPath(repoRoot: string): string {
+  return join(resolveGitDir(repoRoot), 'pleach', 'journal.jsonl');
+}
+
+// Assemble a ConductorDeps for runPlan from the four pleach-owned seams
+// (exec/isolate/lock/journal) plus the two adapters you bring. The library
+// counterpart to the CLI's wiring: supply a runner + ledger (from resolveSeams,
+// or any RunnerSeam/LedgerSeam) and hand the result to runPlan.
 export function buildDeps(opts: BuildDepsOpts): ConductorDeps {
-  const pleachDir = join(resolveGitDir(opts.repoRoot), 'pleach');
-  const journalPath = opts.journal ?? join(pleachDir, 'journal.jsonl');
+  const journalPath = opts.journal ?? defaultJournalPath(opts.repoRoot);
   const redaction = opts.redaction ?? 'plotplot';
   // The redactor the loop and the journal share. 'off' is the explicit opt-out
   // (--no-redact): an identity redactor, so every redact call is a no-op and
@@ -235,7 +238,7 @@ export function buildDeps(opts: BuildDepsOpts): ConductorDeps {
     journal: createJournal(journalPath, opts.narrate, redactor),
     runner: opts.runner,
     ledger: opts.ledger,
-    receipts: createReceiptStore(join(pleachDir, 'receipts')),
+    receipts: createReceiptStore(join(resolveGitDir(opts.repoRoot), 'pleach', 'receipts')),
     redact: redactor,
     // The conductor's clock: setTimeout is the whole sleep. The loop races this
     // against the run's abort signal, so a backoff is cut short on teardown.

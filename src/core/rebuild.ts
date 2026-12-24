@@ -3,7 +3,7 @@
 // stack commit it conflicted against is kept alive under this ref so the next
 // `pleach run` can rebuild the node on it — instead of the operator merging by
 // hand outside the record. One home for the ref name: loop/land.ts writes it,
-// loop/run-plan.ts reads and clears it.
+// loop/node-start.ts reads it and loop/settle-node.ts clears it.
 
 export const REBUILD_REFS = 'refs/pleach/rebuild/';
 

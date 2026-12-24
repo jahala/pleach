@@ -6,7 +6,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { settleWorkingTree } from '../../src/loop/settle.ts';
+import { settleWorkingTree } from '../../src/loop/tree-settle.ts';
 import { exec } from '../../src/seams/exec.ts';
 import { createIsolateSeam } from '../../src/seams/isolate.ts';
 
