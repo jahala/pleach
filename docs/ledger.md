@@ -763,8 +763,10 @@ checkpoint but have different lifetimes and trust domains.**
 - **D74 ◦ [issue #71] Every worker session on the machine was called `pl-<hex>`.** `umbel ls` lists
   them all, so three conductors at once gave a list nobody could read, and an operator killed two
   sessions of another run. **Fix:** the loop tells the runner which plan and node a worker is for, and
-  umbel's sessions are named `pl-<plan>-<node>-<hex>`. Tests: `test/unit/umbel-seam.test.ts`,
-  `test/loop/worker-session.test.ts`.
+  umbel's sessions are named `pl-<plan>-<node>-<hex>`. A cast (D36) rebuilt the spawn request from
+  the four fields it knew, so its workers would have lost the name; it now hands everything else on,
+  and a runner written as a class keeps its `reap` behind a cast. Tests: `test/unit/umbel-seam.test.ts`,
+  `test/loop/worker-session.test.ts`, `test/unit/cast.test.ts`, `test/integration/config-resolve.test.ts`.
 - **D75 ◦ [issue #179] Nothing in pleach let go of a quarantine branch.** After a run was stopped and
   done again with `--fresh`, `quarantine/<id>` held work nobody needed, `pleach clean` said there was
   nothing to clean, and a conductor whose hooks forbid deleting a branch had to leave it to a person.

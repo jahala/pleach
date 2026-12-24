@@ -15,6 +15,7 @@ export interface Cast {
 }
 
 // The runner port's spawn spec, narrowed to what cast resolution reads/writes.
+// Whatever else a spec carries reaches the runner untouched.
 export interface SpawnSpec {
   provider?: string;
   model?: string;
@@ -33,17 +34,17 @@ export type ReadEnv = (name: string) => string | undefined;
 // no provider at all) passes through unchanged. Each `{ fromEnv }` value is read
 // now; a missing variable throws CastEnvError naming the cast and the variable,
 // never an empty value.
-export function resolveCastSpawn(
-  spec: SpawnSpec,
+export function resolveCastSpawn<Spec extends SpawnSpec>(
+  spec: Spec,
   casts: Record<string, Cast>,
   readEnv: ReadEnv,
-): SpawnSpec {
+): Spec & SpawnSpec {
   const name = spec.provider;
   if (name === undefined) return spec;
   const cast = casts[name];
   if (cast === undefined) return spec;
 
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = { ...spec.env };
   for (const [key, value] of Object.entries(cast.env ?? {})) {
     if (typeof value === 'string') {
       env[key] = value;
@@ -56,9 +57,9 @@ export function resolveCastSpawn(
 
   const model = spec.model ?? cast.model;
   return {
+    ...spec,
     provider: cast.provider,
     ...(model !== undefined ? { model } : {}),
-    cwd: spec.cwd,
     ...(Object.keys(env).length > 0 ? { env } : {}),
   };
 }

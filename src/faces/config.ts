@@ -114,13 +114,16 @@ export interface ResolveSeamsResult {
 
 // Wrap a runner with the config's casts (issue #146): a spawn whose provider
 // names a cast is rewritten to the cast's provider/model/env. Each `{ fromEnv }`
-// value is read from the process env at spawn.
+// value is read from the process env at spawn. Each member is handed on by
+// name: a spread would lose the methods of a runner written as a class.
 function wrapCasts(runner: RunnerSeam, casts: Record<string, Cast>): RunnerSeam {
   if (Object.keys(casts).length === 0) return runner;
   const readEnv = (name: string): string | undefined => process.env[name];
+  const { reap } = runner;
   return {
-    ...runner,
     spawnWorker: (spec) => runner.spawnWorker(resolveCastSpawn(spec, casts, readEnv)),
+    ...(runner.providers !== undefined ? { providers: runner.providers } : {}),
+    ...(reap !== undefined ? { reap: (session) => reap.call(runner, session) } : {}),
   };
 }
 

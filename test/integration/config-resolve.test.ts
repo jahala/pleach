@@ -10,6 +10,8 @@ const CUSTOM_CONFIG = new URL('../fixtures/pleach.config.custom.ts', import.meta
 const BAD_CONFIG = new URL('../fixtures/pleach.config.bad.ts', import.meta.url).pathname;
 const EMPTY_SEAMS_CONFIG = new URL('../fixtures/pleach.config.empty-seams.ts', import.meta.url)
   .pathname;
+const CLASS_RUNNER_CONFIG = new URL('../fixtures/pleach.config.class-runner.ts', import.meta.url)
+  .pathname;
 
 // ── tests ──────────────────────────────────────────────────────────────────────
 
@@ -104,6 +106,24 @@ test('resolveSeams: config with empty-object seams → rejects with ConfigError 
         permissionMode: 'bypassPermissions',
       }),
     ).rejects.toThrow(ConfigError);
+  } finally {
+    await repo.cleanup();
+  }
+});
+
+// (f) a config may bring its runner as a class instance, whose methods live on
+// the prototype. The cast wrapper must hand every one of them on.
+test('resolveSeams: a class-based runner keeps its reap behind a cast', async () => {
+  const repo = await createRepo();
+  try {
+    const { runner } = await resolveSeams({
+      config: CLASS_RUNNER_CONFIG,
+      repoRoot: repo.path,
+      umbelBin: 'umbel',
+      permissionMode: 'bypassPermissions',
+    });
+    expect(await runner.reap?.('pl-one')).toBe('killed');
+    expect(await runner.reap?.('pl-two')).toBe('gone');
   } finally {
     await repo.cleanup();
   }

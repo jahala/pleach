@@ -31,6 +31,7 @@ export function hiringFor(deps: ConductorDeps, job: WorkerJob): ConductorDeps {
   const { runner } = deps;
   return {
     ...deps,
-    runner: { ...runner, spawnWorker: (spec) => runner.spawnWorker({ ...spec, job }) },
+    // Spawning is all the loop asks of a runner.
+    runner: { spawnWorker: (spec) => runner.spawnWorker({ ...spec, job }) },
   };
 }
