@@ -43,6 +43,9 @@ export interface GateRecord {
   // and canonicalJson drops undefined, so a receipt without an artifact hashes
   // exactly as it did before the field existed.
   artifactSha?: string;
+  // The digest of the proof record this gate's verifier printed (D78): what a
+  // later gate on the same tree may name. Absent for any other gate.
+  record?: string;
 }
 
 // Tri-state-plus-partial audit record: 'pass'/'partial'/'fail' relay the

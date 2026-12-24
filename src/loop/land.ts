@@ -23,6 +23,7 @@ import {
   runOperatorGates,
   runSmokes,
   type Sink,
+  sealedRecords,
 } from './land-gates.ts';
 
 // ── land: the last mile (ledger B3) ──────────────────────────────────────────
@@ -72,7 +73,7 @@ export async function landPlan(
     // so all of it must be verified; a named subset answers for itself alone.
     const scope = opts.sinks === undefined ? plan.nodes.map((node) => node.id) : named;
     const sinks = await verifiedSinks(landing, scope, named);
-    let landed: { branch: string; sha: string };
+    let landed: Landed;
     try {
       landed = await gateAndPublish(landing, sinks, landGates);
     } catch (err) {
@@ -83,7 +84,7 @@ export async function landPlan(
     // A pin answers one refusal. Left behind, it would rebuild landed work on an
     // old stack.
     for (const id of named) await clearPin(deps, opts.repoRoot, id);
-    return { ...landed, landed: named };
+    return { branch: landed.branch, sha: landed.sha, landed: named };
   } finally {
     await lock.release();
   }
@@ -133,15 +134,24 @@ async function verifiedSinks(
 
 // ── the stack ────────────────────────────────────────────────────────────────
 
+// What was published, and the smokes that were read from a proof record and not
+// run (D78).
+interface Landed {
+  branch: string;
+  sha: string;
+  fromRecord: string[];
+}
+
 async function gateAndPublish(
   landing: Landing,
   sinks: readonly Sink[],
   landGates: readonly string[],
-): Promise<{ branch: string; sha: string }> {
+): Promise<Landed> {
   const { plan, deps, repoRoot } = landing;
   const smokes = smokesOf(plan, sinks);
   const setups = setupsOf(plan, sinks);
   const refs = sinks.map((sink) => sink.ref);
+  const records = { sealed: await sealedRecords(landing, sinks), read: [] as string[] };
   const stack = await deps.isolate.landStack(repoRoot, refs);
   try {
     // Whatever runs on the stack needs it provisioned, the operator's gates as
@@ -157,12 +167,12 @@ async function gateAndPublish(
         commands: smokes.map((smoke) => smoke.command),
         sinks: sinks.map((sink) => sink.id),
       });
-      const red = await runSmokes(landing, stack.cwd, smokes, { retry: true });
+      const red = await runSmokes(landing, stack.cwd, smokes, { retry: true, records });
       if (red !== null) await diagnose(landing, sinks, red);
     }
     await runOperatorGates(landing, stack, landGates);
     refuseHalted(landing);
-    return await stack.publish();
+    return { ...(await stack.publish()), fromRecord: records.read };
   } finally {
     await stack.dispose();
   }
@@ -210,7 +220,7 @@ async function journalRefusal(
 async function journalLanded(
   { deps, repoRoot }: Landing,
   nodes: readonly string[],
-  { branch, sha }: { branch: string; sha: string },
+  { branch, sha, fromRecord }: Landed,
 ): Promise<void> {
   let ahead: number | null | undefined;
   let detail = '';
@@ -224,6 +234,7 @@ async function journalLanded(
     branch,
     sha,
     nodes,
+    ...(fromRecord.length > 0 ? { fromRecord } : {}),
     ...(ahead !== undefined ? { localOnly: { aheadOfUpstream: ahead } } : {}),
   });
   if (ahead === undefined) {

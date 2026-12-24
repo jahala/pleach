@@ -7,6 +7,7 @@ import {
   resumeEvidence,
 } from '../core/evidence.ts';
 import type { AuditResult, Node } from '../core/plan.ts';
+import { AUDIT_READS_FROM_MS, recordPrinted } from '../core/proof-record.ts';
 import { sha256Hex } from '../core/receipt.ts';
 import { parseSarif } from '../core/sarif.ts';
 import { auditDiversityRefusal, DEFAULT_WORKER_PROVIDER } from '../core/validate.ts';
@@ -27,7 +28,7 @@ import {
   type Step,
   settle,
 } from './attempt.ts';
-import { runAuditLadder } from './audit-ladder.ts';
+import { type RecordOffer, runAuditLadder } from './audit-ladder.ts';
 import { disposeOrJournal } from './closing.ts';
 import { collectDelivery, saidBy, scanHygiene } from './collect.ts';
 import type { TreeCommand } from './composition.ts';
@@ -314,11 +315,14 @@ async function smokeGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEn
   const command = node.accept.smoke;
   if (!command) return null;
   const close = await openGate(deps.journal, node.id, attempt.number, 'smoke');
-  const { output, stdout, exitCode } = await execGateWithRetry(deps, node.id, 'smoke', command, {
+  const ran = await execGateWithRetry(deps, node.id, 'smoke', command, {
     cwd: iso.cwd,
     timeoutMs,
     signal: attempt.run.opts.signal,
   });
+  const { output, stdout, exitCode, durationMs } = ran;
+  const record = exitCode === 0 ? recordPrinted(stdout) : undefined;
+  if (record !== undefined) attempt.facts.proven = { record, durationMs };
   // A findings log outlives the tree (D14). The parse decides, not the exit
   // code: a `weeder check --strict` that fails wrote the log that says why. It
   // is redacted (issue #107) before it is hashed, so the sealed hash and the
@@ -329,9 +333,20 @@ async function smokeGate(attempt: Attempt, { iso }: NodeTree): Promise<AttemptEn
     gate: 'smoke',
     exitCode,
     ...(log !== undefined ? { artifactSha: sha256Hex(log) } : {}),
+    ...(record !== undefined ? { record } : {}),
   });
-  await close(exitCode, output);
+  await close(exitCode, output, record !== undefined ? { record } : {});
   return commandGateEnd(attempt, 'smoke', command, exitCode, output);
+}
+
+// The record the audit may read (D78). A short smoke offers none: the audit then
+// executes, and a flaky or tampered pass has a second run to get past.
+function auditOffer({ run, facts }: Attempt): RecordOffer | undefined {
+  const { smoke } = run.node.accept;
+  if (smoke === undefined || facts.proven === undefined) return undefined;
+  const { record, durationMs } = facts.proven;
+  if (durationMs < (run.opts.auditReadsFromMs ?? AUDIT_READS_FROM_MS)) return undefined;
+  return { proven: smoke, record };
 }
 
 async function auditGate(
@@ -342,7 +357,9 @@ async function auditGate(
   const { audit } = node.accept;
   if (audit === undefined) return { kind: 'go', value: undefined };
   const wait = { signal: opts.signal, idleMs: opts.idleMs };
-  const ladder = await runAuditLadder(node, iso, deps, timeoutMs, wait, attempt.number);
+  const ladder = await runAuditLadder(node, iso, deps, timeoutMs, wait, attempt.number, {
+    offer: auditOffer(attempt),
+  });
 
   if (ladder.kind === 'tampered') {
     const files = ladder.files.join(', ');
@@ -355,6 +372,7 @@ async function auditGate(
     return retryOrFail(attempt, evidence, { ran, exitCode: SCAN_EXIT }, ran);
   }
   attempt.facts.audit = ladder.records;
+  if (ladder.kind === 'pass' && ladder.fromRecord) attempt.facts.fromRecord = ['audit'];
   if (ladder.kind === 'unadjudicated') {
     if (ladder.aborted) return abortedAt(attempt, ladder.gateRan);
     // The build's gates are green and only the audit has no answer, so the

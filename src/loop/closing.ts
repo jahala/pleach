@@ -118,6 +118,8 @@ export async function journalVerdict(
     ...(verdict.evidence.blockedReason ? { blockedReason: verdict.evidence.blockedReason } : {}),
     ...(detail !== undefined ? { detail } : {}),
     ...(judged !== undefined ? { base: judged } : {}),
+    // The gates that read a proof record; every other gate executed (D78).
+    ...(outcome.fromRecord !== undefined ? { fromRecord: outcome.fromRecord } : {}),
     // What the runner saw at an abnormal end (D11) — capped, never fabricated.
     ...(outcome.runnerDetail?.paneTail !== undefined
       ? { paneTail: tail(outcome.runnerDetail.paneTail) }

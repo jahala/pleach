@@ -12,7 +12,14 @@ export const SCAN_EXIT = -1;
 
 // Journals a gate's start, and answers with the function that journals its end
 // (issue #63). A refused gate's end carries the tail of what it printed.
-export type CloseGate = (exitCode: number, output?: string) => Promise<void>;
+// `proof` is what a green gate printed of its proof record, or that it was
+// answered from one (D78).
+export type CloseGate = (exitCode: number, output?: string, proof?: GateProof) => Promise<void>;
+
+export interface GateProof {
+  record?: string;
+  fromRecord?: true;
+}
 
 export async function openGate(
   journal: ConductorDeps['journal'],
@@ -22,7 +29,7 @@ export async function openGate(
 ): Promise<CloseGate> {
   await journal.append({ event: 'gate-start', node, attempt, gate });
   const startedAt = Date.now();
-  return async (exitCode, output) => {
+  return async (exitCode, output, proof) => {
     await journal.append({
       event: 'gate-end',
       node,
@@ -31,6 +38,7 @@ export async function openGate(
       exitCode,
       durationMs: Date.now() - startedAt,
       ...(exitCode !== 0 && output !== undefined ? { outputTail: outputTail(output) } : {}),
+      ...proof,
     });
   };
 }
@@ -86,14 +94,14 @@ export async function execGateWithRetry(
   gate: CommandGate,
   command: string,
   opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
-): Promise<ExecResult> {
+): Promise<TimedExec> {
   // Issue #131: a gate never edits what the next attempt starts from. Record the
   // tree before the gate; every red run is rewound so its writes are not
   // inherited — the D10 gate-only retry runs on the tree as it was before the
   // first run, and a final red leaves the tree clean for the worker retry or
   // the quarantine.
   const before = await deps.isolate.recordTree(opts.cwd);
-  const first = await guardedExec(deps.exec, command, opts);
+  const first = await timedExec(deps, command, opts);
   if (first.exitCode === 0 || gateFault(first.exitCode) !== null) return first;
   if (haltedMidCommand(first.exitCode, opts.signal)) {
     await restoreGateWrites(deps, nodeId, gate, opts.cwd, before);
@@ -101,7 +109,7 @@ export async function execGateWithRetry(
   }
   await deps.journal.append({ event: 'gate-retry', node: nodeId, gate });
   await restoreGateWrites(deps, nodeId, gate, opts.cwd, before);
-  const retry = await guardedExec(deps.exec, command, opts);
+  const retry = await timedExec(deps, command, opts);
   if (retry.exitCode === 0) {
     await deps.journal.append({ event: 'gate-flaky', node: nodeId, gate });
     return retry; // green: a passing gate's writes are still not collected.
@@ -110,6 +118,19 @@ export async function execGateWithRetry(
   // quarantine snapshot) starts from the pre-gate tree.
   await restoreGateWrites(deps, nodeId, gate, opts.cwd, before);
   return retry;
+}
+
+// How long the run that answered took, its retry not counted.
+export type TimedExec = ExecResult & { durationMs: number };
+
+async function timedExec(
+  { exec }: ConductorDeps,
+  command: string,
+  opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
+): Promise<TimedExec> {
+  const startedAt = Date.now();
+  const ran = await guardedExec(exec, command, opts);
+  return { ...ran, durationMs: Date.now() - startedAt };
 }
 
 // Rewind a failed gate's writes and name what was restored (issue #131). The

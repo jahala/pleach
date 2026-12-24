@@ -8,6 +8,7 @@ import { classify } from '../core/classify.ts';
 import { AuditParseError } from '../core/errors.ts';
 import { auditFailEvidence, tail } from '../core/evidence.ts';
 import { type AuditResult, AuditResultSchema, type Node } from '../core/plan.ts';
+import { offerRecord, saysFromRecord } from '../core/proof-record.ts';
 import type { AuditRecord } from '../core/receipt.ts';
 import type { ConductorDeps, JudgedTree, WorkerResult } from './deps.ts';
 import { openGate } from './gates.ts';
@@ -25,12 +26,20 @@ export type AuditLadderOutcome =
   // The gate names a file this attempt delivered: the plan's check is not the
   // plan's anymore, so no auditor is spawned at all.
   | { kind: 'tampered'; files: string[] }
-  | { kind: 'pass'; result: AuditResult; records: AuditRecord[] }
+  // `fromRecord`: the verifier answered a claim from a proof record (D78).
+  | { kind: 'pass'; result: AuditResult; records: AuditRecord[]; fromRecord: boolean }
   | { kind: 'fail'; evidence: string; records: AuditRecord[] }
   // The auditor never adjudicated: its egress never parsed within the budget,
   // or it died, timed out, or was cut off mid-wait. `gateRan` names which for
   // the verdict's gate record; `aborted` marks the run's own signal (D16).
   | { kind: 'unadjudicated'; records: AuditRecord[]; gateRan: string; aborted: boolean };
+
+// The proof record the audit may be answered from (D78), and the command whose
+// execution wrote it.
+export interface RecordOffer {
+  proven: string;
+  record: string;
+}
 
 export async function runAuditLadder(
   node: Node,
@@ -39,6 +48,7 @@ export async function runAuditLadder(
   timeoutMs: number,
   wait: { signal?: AbortSignal; idleMs?: number },
   attempt: number,
+  { offer }: { offer?: RecordOffer } = {},
 ): Promise<AuditLadderOutcome> {
   // node.accept.audit is defined by the caller's guard.
   const audit = node.accept.audit as NonNullable<Node['accept']['audit']>;
@@ -65,7 +75,9 @@ export async function runAuditLadder(
     return { kind: 'tampered', files: tampered };
   }
 
-  const outcome = await runAudit(node, tree.cwd, deps, timeoutMs, wait);
+  const command =
+    offer === undefined ? audit.command : offerRecord(audit.command, offer.proven, offer.record);
+  const outcome = await runAudit(node, command, tree.cwd, deps, timeoutMs, wait);
   // Never adjudicated — the receipt records skip, not fail (§D).
   if (outcome.kind === 'parse-exhausted') {
     await closeGate(-1);
@@ -107,8 +119,9 @@ export async function runAuditLadder(
     await closeGate(-1, outcome.evidence);
     return { kind: 'fail', evidence: outcome.evidence, records };
   }
-  await closeGate(0);
-  return { kind: 'pass', result: outcome.result, records };
+  const fromRecord = records.some((r) => r.reasons.some(saysFromRecord));
+  await closeGate(0, undefined, fromRecord ? { fromRecord } : {});
+  return { kind: 'pass', result: outcome.result, records, fromRecord };
 }
 
 function neverAdjudicated(why: string): AuditRecord {
@@ -124,6 +137,7 @@ type AuditOutcome =
 
 async function runAudit(
   node: Node,
+  command: string,
   cwd: string,
   deps: ConductorDeps,
   timeoutMs: number,
@@ -141,7 +155,7 @@ async function runAudit(
     await journalWorkerSpawned(deps, node.id, worker);
     let res: WorkerResult;
     try {
-      await worker.send(buildAuditPrompt(audit.command));
+      await worker.send(buildAuditPrompt(command));
       res = await worker.wait({ timeoutMs, signal: wait.signal, idleMs: wait.idleMs });
     } finally {
       await worker.kill();

@@ -64,6 +64,9 @@ export interface RunNodeOpts {
   providerBackoffMs?: number;
   // The settle window after a worker stops (D35); 0 turns the settle off.
   settleMs?: number;
+  // How long the smoke must have taken for the audit to be offered its proof
+  // record instead of executing again (D78).
+  auditReadsFromMs?: number;
   // The run's second cast (D17): who takes over when an attempt comes back
   // `dead`. Conductor-level, never a plan field — which provider stands in for
   // a dead one is the operator's call for this run, not a fact about the node.
@@ -94,6 +97,8 @@ export interface RunNodeResult {
   // What the runner saw at an abnormal end (D11) — passed through to the
   // journal verdict, never fabricated.
   runnerDetail?: { paneTail?: string; processExit?: number };
+  // The gates that were answered from a proof record and not run (D78).
+  fromRecord?: string[];
   // Last failing gate's output tail (capped) — journal-only diagnostics; the
   // Verdict contract is untouched. The 2026-08-17 canary debug needed a
   // wrapper script to see WHY a command gate failed; never again.
@@ -186,7 +191,13 @@ export type AttemptFacts = Pick<
   | 'handbackEmpty'
   | 'phaseClosings'
   | 'audit'
-> & { gates: GateRecord[] };
+  | 'fromRecord'
+> & {
+  gates: GateRecord[];
+  // What the smoke proved, for the audit to be offered (D78): the digest its
+  // verifier printed, and how long the execution took.
+  proven?: { record: string; durationMs: number };
+};
 
 export interface Attempt {
   run: NodeRun;

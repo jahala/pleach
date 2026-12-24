@@ -50,6 +50,9 @@ export interface RunPlanOpts extends PlanReload {
   providerBackoffMs?: number;
   // The settle window after a worker stops (D35); 0 turns the settle off.
   settleMs?: number;
+  // The shortest smoke whose proof record the audit may read instead of
+  // executing again (D78). The contract's sixty seconds when absent.
+  auditReadsFromMs?: number;
   // The run's second cast (D17): the provider a `dead` attempt is re-cast on,
   // audit diversity re-checked against it. Absent, a dead attempt settles the
   // node rather than spending another attempt on the same outage.
@@ -322,6 +325,7 @@ async function runFrom(
       idleMs: opts.idleMs,
       providerBackoffMs: opts.providerBackoffMs,
       settleMs: opts.settleMs,
+      auditReadsFromMs: opts.auditReadsFromMs,
       fallbackProvider: opts.fallbackProvider,
       resumedFrom: resumed,
       rebuild: rebuilt,

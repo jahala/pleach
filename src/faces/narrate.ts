@@ -82,7 +82,10 @@ export function narrateEvent(e: Record<string, unknown>): string | null {
     }
     case 'gate-end': {
       const seconds = (n(e.durationMs) / 1000).toFixed(1);
-      if (n(e.exitCode) === 0) return `▸ ${s(e.node)}: ${s(e.gate)} passed (${seconds}s)`;
+      const read = e.fromRecord === true ? ', from the proof record, not run again' : '';
+      if (n(e.exitCode) === 0) {
+        return `▸ ${s(e.node)}: ${s(e.gate)} passed (${seconds}s${read})`;
+      }
       const head = `✗ ${s(e.node)}: ${s(e.gate)} refused (attempt ${n(e.attempt)})`;
       const tail = typeof e.outputTail === 'string' ? (e.outputTail.split('\n')[0] ?? '') : '';
       return tail === '' ? head : `${head}\n${tail}`;

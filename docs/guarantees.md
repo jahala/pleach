@@ -143,6 +143,26 @@ command and the re-audit is a different audit, so it runs. Every audit close rec
 command it ran; a close from before that record existed has no command to compare, and the
 next re-audit is allowed once — the close it writes then records the command.
 
+## A tree is proven once
+
+The smoke, the audit and the land gate often run the same evidence on the same files. When
+the smoke's verifier writes a proof record, as `tend2 verify` does, pleach passes the record on
+and the later gate may read it (D78). The rules are the umbrella's, in plotplot's
+`contracts/delivery.md`, "What a gate may trust":
+
+- The smoke always executes. The digest it printed is journaled and sealed in the receipt.
+- The audit is offered the digest only when the smoke took a minute or more. After a shorter
+  one it executes again. The auditor gives its verdict either way.
+- The land gate is offered the digest from the sealed receipt that the landed commit names.
+- pleach only offers. The verifier reads the record when the tree, the claim, the verifier, the
+  runner and the platform are all the same, and executes when anything differs.
+- What was read is never reported as run: `fromRecord` on the verdict and on `landed` names it.
+
+A record is offered only to the command that wrote it, alone or with more arguments after it, so
+write the audit command as the smoke plus its own flags. `tend2 emit-plan` does. A smoke that
+proves several claims prints several records, and a verifier takes one, so then every gate
+executes.
+
 ## A provider outage is paid once
 
 An attempt that comes back `dead` never got a working session, which is an outage rather
