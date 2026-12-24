@@ -23,7 +23,7 @@ describe('journal verdict telemetry (#18 cost feed)', () => {
 
     const verdict = h.journal.find((e) => e.event === 'verdict' && e.node === 'a');
     expect(verdict).toBeDefined();
-    expect((verdict?.telemetry as Record<string, unknown>).tokens).toBe(1234);
+    expect(verdict?.telemetry).toMatchObject({ tokens: 1234 });
     expect(typeof verdict?.durationMs).toBe('number');
     expect(verdict?.durationMs as number).toBeGreaterThanOrEqual(0);
   });

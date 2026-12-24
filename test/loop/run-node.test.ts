@@ -588,7 +588,8 @@ describe('collection sets aside what is not delivery (D14)', () => {
     const setAside = h.journal.filter((e) => e.event === 'set-aside');
     expect(setAside.length).toBe(1);
     expect(setAside[0]?.node).toBe('n');
-    expect([...(setAside[0]?.paths as string[])].sort()).toEqual([
+    const paths = setAside[0]?.paths as string[];
+    expect([...paths].sort()).toEqual([
       '.loop-scratch/probe.ts',
       '.plotplot/friction/2026-09.jsonl',
       'scratch.log',

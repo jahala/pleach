@@ -83,10 +83,10 @@ test('a node whose smoke gate is `false` settles failed with a non-empty reason 
   expect(verdict?.status).toBe('failed');
 
   expect(typeof verdict?.reason).toBe('string');
-  expect((verdict?.reason as string).length).toBeGreaterThan(0);
+  expect((verdict?.reason as string | undefined)?.length).toBeGreaterThan(0);
   expect(verdict?.reason as string).toContain('false');
 
   expect(typeof verdict?.nextStep).toBe('string');
-  expect((verdict?.nextStep as string).length).toBeGreaterThan(0);
+  expect((verdict?.nextStep as string | undefined)?.length).toBeGreaterThan(0);
   expect(verdict?.nextStep as string).toContain('re-run the plan');
 }, 60_000);

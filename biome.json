@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -7,7 +7,14 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!**/dist", "!**/node_modules", "!test/canary/fixture", "!docs/tend", "!docs/tend2"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!test/canary/fixture",
+      "!docs/tend",
+      "!docs/tend2"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -20,7 +27,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "style": {
         "noNonNullAssertion": "warn",
         "useImportType": "error",

@@ -9,9 +9,7 @@ export const SETTLE_WINDOW_MS = 2000;
 export const SETTLE_BOUND_MS = 60_000;
 
 export type SettleDecision =
-  | { kind: 'settled' }
-  | { kind: 'keep-waiting' }
-  | { kind: 'still-changing'; windows: number };
+  { kind: 'settled' } | { kind: 'keep-waiting' } | { kind: 'still-changing'; windows: number };
 
 // `records` is the sequence of tree ids recorded so far, one before the first
 // window and one after each window. The number of windows elapsed is
