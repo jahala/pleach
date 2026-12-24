@@ -342,7 +342,7 @@ never `KEY=VALUE` on the command line where `ps` would show it.
 
 The runner's `providers` plus the cast names are the known set `pleach validate` and
 `pleach run` refuse a typo against: a node (or audit) naming neither is refused with the
-known names listed, before any spawn. A runner that names no `providers` (the scripted
+known names listed and the config they were read from, before any spawn. A runner that names no `providers` (the scripted
 runner) refuses nothing.
 
 ---

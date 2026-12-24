@@ -8,6 +8,7 @@ import type { Cast, CastEnvValue } from '../core/cast.ts';
 import { resolveCastSpawn } from '../core/cast.ts';
 import { ConfigError } from '../core/errors.ts';
 import type { Redaction } from '../core/redact.ts';
+import type { KnownProviders } from '../core/validate.ts';
 import type { ConductorDeps, LedgerSeam, Redactor, RunnerSeam } from '../loop/deps.ts';
 import { exec } from '../seams/exec.ts';
 import { resolveGitDir } from '../seams/gitdir.ts';
@@ -104,9 +105,9 @@ async function loadConfig(path: string, required: boolean): Promise<PleachConfig
 export interface ResolveSeamsResult {
   runner: RunnerSeam;
   ledger: LedgerSeam;
-  // The provider names the validate/run faces accept: the runner's own plus the
-  // config's cast names. Absent → the runner accepts any provider name.
-  providers?: readonly string[];
+  // The providers the validate/run faces accept: the runner's own plus the
+  // config's casts. Absent → the runner accepts any provider name.
+  providers?: KnownProviders;
   // The config's casts, so the run face can check their variables up front.
   casts?: Record<string, Cast>;
 }
@@ -123,12 +124,16 @@ function wrapCasts(runner: RunnerSeam, casts: Record<string, Cast>): RunnerSeam 
   };
 }
 
-function combinedProviders(
-  runnerProviders: readonly string[] | undefined,
-  castNames: readonly string[],
-): readonly string[] | undefined {
-  const set = new Set([...(runnerProviders ?? []), ...castNames]);
-  return set.size === 0 ? undefined : [...set];
+function knownProviders(
+  names: readonly string[],
+  configPath: string | undefined,
+): KnownProviders | undefined {
+  if (names.length === 0) return undefined;
+  const from =
+    configPath === undefined
+      ? 'no pleach config was read, name one with --config'
+      : `read from ${configPath}`;
+  return { names: [...new Set(names)], from };
 }
 
 export async function resolveSeams(opts: ResolveSeamsOpts): Promise<ResolveSeamsResult> {
@@ -153,7 +158,10 @@ export async function resolveSeams(opts: ResolveSeamsOpts): Promise<ResolveSeams
     return {
       runner: wrapCasts(config.runner, casts),
       ledger: await config.ledger,
-      providers: combinedProviders(config.runner.providers, Object.keys(casts)),
+      providers: knownProviders(
+        [...(config.runner.providers ?? []), ...Object.keys(casts)],
+        configPath,
+      ),
       casts,
     };
   }
@@ -173,7 +181,7 @@ export async function resolveSeams(opts: ResolveSeamsOpts): Promise<ResolveSeams
       ? await tendLedger({ module: opts.tendModule })
       : gitLedger({ repo: opts.repoRoot });
 
-  return { runner, ledger, providers: runner.providers };
+  return { runner, ledger, providers: knownProviders(runner.providers ?? [], undefined) };
 }
 
 // ── buildDeps ───────────────────────────────────────────────────────────────

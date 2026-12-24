@@ -22,6 +22,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - `pleach audit-wrap -- <check>` turns any check into the `tend-audit-result` block an audit command must print (D33).
 
 - `pleach validate` warns when many nodes end a plan and no node joins them (D70).
+- A run's first line says how many nodes it will build, which are already verified, and which build of pleach is running. Receipts name the build too, as `1.0.0+<commit>` from a git checkout (D72).
 - `garden.json` at the root says what pleach is and how to install it, in the garden's shared format.
 
 ### Fixed
@@ -37,6 +38,8 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - A landing publishes exactly the commit its gates judged (D67).
 - When a landing's check passes on its retry, the checks after it still run (D68).
 - The run log names the files a conflict-marker refusal is about (D69).
+- `pleach wait` no longer exits 1 after a successful resume whose finished nodes the ledger only implied (D72).
+- An unknown provider's refusal says which config was read, or how to name one (D73).
 - A node rebuilt after a refused landing also stands on whatever has landed since, so it is not refused a second time for the same reason (D71).
 - Gates check the same rules in pleach's worktrees as on the branch: worktrees moved out of `.git/` to `~/.cache/pleach/worktrees` (or `$PLEACH_WORKTREE_HOME`). A node whose gates need packages installs them in `setup` (D55).
 - A worker spawn that fails before any work is retried without spending an attempt (D56).

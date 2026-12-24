@@ -26,6 +26,15 @@ describe('narrateEvent (W1 narration floor)', () => {
     expect(line).toContain('Conflict markers remain in: src/board.ts, src/a b.ts');
   });
 
+  // D72 (issue #86): a resume counts what it will run and names what it will not.
+  test('a resumed run says how many nodes it runs and which are already verified', () => {
+    const resumed = { event: 'run-start', goal: 'ship it', nodes: 7, alreadyVerified: ['a', 'b'] };
+    const line = narrateEvent(resumed);
+    expect(line).toContain('running 5 of 7 node(s)');
+    expect(line).toContain('already verified: a, b');
+    expect(narrateEvent({ ...resumed, alreadyVerified: [] })).toContain('running 7 node(s)');
+  });
+
   test('node-start is a single plain line', () => {
     expect(narrateEvent({ event: 'node-start', node: 'api' })).toContain('api');
   });

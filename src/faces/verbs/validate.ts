@@ -1,5 +1,10 @@
 import type { Plan } from '../../core/plan.ts';
-import { nodeSummaries, planWarnings, validatePlan } from '../../core/validate.ts';
+import {
+  type KnownProviders,
+  nodeSummaries,
+  planWarnings,
+  validatePlan,
+} from '../../core/validate.ts';
 import { resolveSeams } from '../config.ts';
 import type { Flags } from '../flags.ts';
 import { readPlan } from '../plan-file.ts';
@@ -11,7 +16,7 @@ import { seamsOpts } from '../wiring.ts';
 // PlanInvalidError (thrown out of here) changes it, at the face's catch.
 export function validateReport(
   plan: Plan,
-  providers?: readonly string[],
+  providers?: KnownProviders,
 ): { code: number; stdout: string; stderr: string } {
   const { order, waves } = validatePlan(plan, providers);
   const warnings = planWarnings(plan);

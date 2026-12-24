@@ -4,9 +4,16 @@ import type { Node, Plan } from './plan.ts';
 
 export const DEFAULT_WORKER_PROVIDER = 'claude';
 
+// The providers a plan may name, and where that list came from, in the words a
+// refusal ends with: a name missing here may be in a config nobody read (D73).
+export interface KnownProviders {
+  names: readonly string[];
+  from: string;
+}
+
 export function validatePlan(
   plan: Plan,
-  allowedProviders?: readonly string[],
+  providers?: KnownProviders,
 ): { order: string[]; waves: string[][] } {
   const reasons: string[] = [];
 
@@ -48,23 +55,15 @@ export function validatePlan(
   // config's cast names; a node or audit naming neither is refused with the
   // known names listed, so a typo fails at validate, not at spawn. Without a
   // list (the scripted runner names none) nothing is refused.
-  if (allowedProviders !== undefined) {
-    const known = allowedProviders.join(', ');
+  if (providers !== undefined) {
+    const refuse = (node: Node, seat: 'worker' | 'audit', name: string | undefined) => {
+      if (name === undefined || providers.names.includes(name)) return;
+      const known = `known: ${providers.names.join(', ')}; ${providers.from}`;
+      reasons.push(`node '${node.id}': unknown ${seat} provider '${name}' (${known})`);
+    };
     for (const node of plan.nodes) {
-      const workerProvider = node.worker.provider ?? DEFAULT_WORKER_PROVIDER;
-      if (!allowedProviders.includes(workerProvider)) {
-        reasons.push(
-          `node '${node.id}': unknown worker provider '${workerProvider}' (known: ${known})`,
-        );
-      }
-      if (
-        node.accept.audit !== undefined &&
-        !allowedProviders.includes(node.accept.audit.provider)
-      ) {
-        reasons.push(
-          `node '${node.id}': unknown audit provider '${node.accept.audit.provider}' (known: ${known})`,
-        );
-      }
+      refuse(node, 'worker', node.worker.provider ?? DEFAULT_WORKER_PROVIDER);
+      refuse(node, 'audit', node.accept.audit?.provider);
     }
   }
 

@@ -7,9 +7,9 @@
 // node-start yet), `running` (node-start, no verdict), or the verdict's own
 // status — `done` closes to `closed`, `done` declined by the ledger closes to
 // `partial`, every other terminal verdict (failed/dead/timeout/rejected) reads
-// `failed`, a node the run-end lists as already verified (a resumed run never
-// rebuilds it) reads `verified`, and a node never started by the time the run
-// ends reads `skipped`.
+// `failed`, a node the run-start lists as already verified (this run stands on
+// it and never builds it) reads `verified`, and a node never started by the time
+// the run ends reads `skipped`.
 //
 // Liveness is NOT decided here: whether a run whose start has no end is
 // `running` or `interrupted` depends on the lock's live holder, which is I/O
@@ -57,6 +57,10 @@ function asString(v: unknown): string | undefined {
 
 function asNumber(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function stringsOf(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((e) => typeof e === 'string') : [];
 }
 
 // A verdict's own status as a node status. `done` and `blocked` and `aborted`
@@ -120,13 +124,16 @@ export function foldRunState(
   // `skipped` — "skipped" would claim the run chose not to build them, when in
   // fact it was told to leave them alone.
   const scopeLine = lines[startIndex]?.scope;
-  const scope = Array.isArray(scopeLine)
-    ? new Set(scopeLine.filter((v) => typeof v === 'string'))
-    : undefined;
+  const scope = scopeLine === undefined ? undefined : new Set(stringsOf(scopeLine));
   if (scope !== undefined) {
     for (const id of nodeIds) {
       if (!scope.has(id)) nodes[id] = { status: 'out-of-scope' };
     }
+  }
+  // What the run stands on is known from its first line (issue #86).
+  const verified = new Set(stringsOf(lines[startIndex]?.alreadyVerified));
+  for (const id of nodeIds) {
+    if (verified.has(id)) nodes[id] = { status: 'verified' };
   }
 
   for (let i = startIndex + 1; i < lines.length; i++) {
@@ -206,15 +213,8 @@ export function foldRunState(
         // Whose end is it? A run-end names its runId, so one written by another
         // source's interleaved run is not mistaken for ours.
         if (runId === undefined || asString(line.runId) !== runId) break;
-        const verified = new Set(
-          Array.isArray(line.alreadyVerified)
-            ? line.alreadyVerified.filter((v) => typeof v === 'string')
-            : [],
-        );
         for (const id of nodeIds) {
-          if (nodes[id]?.status === 'out-of-scope') continue;
-          if (verified.has(id)) nodes[id] = { status: 'verified' };
-          else if (nodes[id]?.status === 'pending') nodes[id] = { status: 'skipped' };
+          if (nodes[id]?.status === 'pending') nodes[id] = { status: 'skipped' };
         }
         return { started: true, ended: true, runId, nodes };
       }

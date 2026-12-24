@@ -1,6 +1,7 @@
 import type { Cast } from '../core/cast.ts';
 import { RedactionUnavailableError } from '../core/errors.ts';
 import type { Redaction } from '../core/redact.ts';
+import type { KnownProviders } from '../core/validate.ts';
 import type { ConductorDeps } from '../loop/deps.ts';
 import { buildDeps, type ResolveSeamsOpts, resolveSeams } from './config.ts';
 import type { Flags } from './flags.ts';
@@ -22,7 +23,7 @@ export function seamsOpts(flags: Flags): ResolveSeamsOpts {
 
 export async function depsFromFlags(flags: Flags): Promise<{
   deps: ConductorDeps;
-  providers?: readonly string[];
+  providers?: KnownProviders;
   casts?: Record<string, Cast>;
 }> {
   const { runner, ledger, providers, casts } = await resolveSeams(seamsOpts(flags));

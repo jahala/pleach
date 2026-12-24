@@ -9,11 +9,12 @@ import { foldRunState, type NodeStatus } from '../../src/core/run-state.ts';
 
 type Line = Record<string, unknown>;
 
-const runStart = (source: string, runId: string): Line => ({
+const runStart = (source: string, runId: string, alreadyVerified: string[] = []): Line => ({
   event: 'run-start',
   source,
   goal: 'g',
   nodes: 3,
+  alreadyVerified,
   runId,
 });
 const nodeStart = (node: string): Line => ({ event: 'node-start', node });
@@ -39,12 +40,11 @@ const gateStart = (node: string, gate: string): Line => ({ event: 'gate-start', 
 const gateEnd = (node: string, gate: string): Line => ({ event: 'gate-end', node, gate });
 const closed = (node: string): Line => ({ event: 'closed', node, sha: 'abc' });
 const notClosed = (node: string): Line => ({ event: 'not-closed', node });
-const runEnd = (runId: string, alreadyVerified: string[] = []): Line => ({
+const runEnd = (runId: string): Line => ({
   event: 'run-end',
   runId,
   closed: [],
   failed: [],
-  alreadyVerified,
   journalCopy: `/runs/${runId}.journal.jsonl`,
 });
 
@@ -165,14 +165,14 @@ describe('foldRunState', () => {
   });
 
   // ledger: D31 — a resumed run's already-verified nodes are verified, not skipped.
-  test('a node the run-end lists as already verified is verified', () => {
+  test('a node the run-start lists as already verified is verified', () => {
     const state = foldRunState(
       [
-        runStart('mine', 'r1'),
+        runStart('mine', 'r1', ['a']),
         nodeStart('b'),
         verdict('b', 'done'),
         closed('b'),
-        runEnd('r1', ['a']),
+        runEnd('r1'),
       ],
       'mine',
       ['a', 'b'],

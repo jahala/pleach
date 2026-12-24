@@ -747,6 +747,19 @@ checkpoint but have different lifetimes and trust domains.**
   as another plan lands, so the rebuilt node met that work only at its own landing. **Fix:** the branch's
   tip at run time is merged onto the stack before the group's own work, and `land-rebuild` records it as
   `tip`. Tests: `test/loop/land-rebuild.test.ts`, `test/e2e/land-rebuild.test.ts`.
+- **D72 ⚠ [issues #86, #87] A resume opened with the wrong count, named no build, and called finished
+  work skipped.** The first line said `running 7 node(s)` when two were already verified. A node whose
+  close the ledger only implies (a dependent's commit holds it) was worse off: the run reported it
+  `closed` as if it had built it, and `pleach status` read it `skipped`, so `pleach wait` exited 1 after
+  a run that had succeeded. The receipts named the release, which between two releases says nothing
+  about which code ran. **Fix:** `run-start` carries `alreadyVerified`, implied closes included, and
+  `pleachVersion` with the commit of the checkout pleach ran from (`1.0.0+a5c7b4f`, `.dirty` when its
+  source was edited); the receipts carry the same. Tests: `test/loop/resume-says-what-runs.test.ts`,
+  `test/integration/source-build.test.ts`, `test/unit/narrate.test.ts`.
+- **D73 ◦ [issue #156] An unknown provider read as the plan's mistake.** The refusal listed the
+  providers it knew and never said that no config had been read, which is where the missing one was
+  defined. **Fix:** the refusal says which config the list was read from, or that none was and that
+  `--config` names one. Test: `test/e2e/casts.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 
