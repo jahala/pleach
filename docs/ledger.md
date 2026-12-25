@@ -880,6 +880,14 @@ every gate (jahala/pleach#173). Each was reproduced on master before it was fixe
 - **D94 ◦ [review] A resumed worker was told that it started from nothing.** The words for a retry stood above the
   words saying which work the tree already held. **Fix:** only a retry is told of a failed attempt. Test:
   `test/integration/kept-work-is-judged.test.ts`.
+- **D95 ⚠ [plotplot lead, 2026-12-25] A spawn that failed could leave its worker running.** umbel starts the
+  session first and then waits for it. When the spawn was interrupted, or the status check after it
+  failed, the adapter threw without ending the session. The caller held no worker to end, umbel's own `ls`
+  does not list an interrupted one, and a retry put a second agent in the same tree. A forgotten test
+  worker idled for 100 minutes this way. **Fix:** a failed spawn ends its session by name, and every umbel
+  test's teardown ends what is left and fails. The fake workers now print claude's ready line, without
+  which each spawn took umbel's full 30 seconds. Tests: `test/unit/umbel-seam.test.ts`,
+  `test/integration/umbel-seam.test.ts`.
 
 ### Verified-sound (attacks refuted — do not relitigate)
 

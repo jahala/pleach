@@ -43,6 +43,7 @@ Entries carry the defect-ledger id where one exists (`D8`, `D21`, ...); the ledg
 - After `pleach audit`, the files under a node's plain name are never an earlier close's (D91), and a test-first node's record counts the test its first phase wrote (D92).
 - The secret scan lets through a vendor's documented example assigned without quotes, and names that only hold Stripe's prefix (D93).
 - A worker that resumes kept work is no longer told that it starts from nothing (D94).
+- A worker whose spawn failed or was interrupted is ended, so a retry no longer puts a second agent beside it in the same tree (D95).
 - A verified commit holds every file its gates judged, whatever the file is called. A name with a space, a quote or a non-ASCII letter used to be left out without a word (D60).
 - An audit script the builder rewrote is refused even when the builder committed the edit, made it in the red phase, or left it in a tree a later run resumed. The secrets and deletion checks read the same history (D61).
 - A ledger that throws no longer ends the run: the node fails, a published commit keeps its receipt, and the other nodes go on (D59).

@@ -89,10 +89,20 @@ export function createUmbelSeam(exec: ExecFn, opts: UmbelSeamOpts) {
       argv.push('--env', key);
     }
 
+    const worker = createWorker(name, spec.cwd);
+    // A failed spawn may still have started a session, and the caller gets no
+    // worker to end it with. A retry would then put a second agent in a tree
+    // the first is still editing (D95). The spawn's own failure is what the
+    // caller must hear, so a kill that breaks too says nothing.
+    const failSpawn = async (message: string, exitCode: number): Promise<never> => {
+      await worker.kill().catch(() => undefined);
+      throw new WorkerSpawnError(message, exitCode);
+    };
+
     const result = await exec(argv, { cwd: spec.cwd, env: mergeEnv(workerEnv) });
 
     if (result.exitCode !== 0) {
-      throw new WorkerSpawnError(
+      return failSpawn(
         `umbel spawn exited ${result.exitCode}: ${result.output.trim()}`,
         result.exitCode,
       );
@@ -100,7 +110,7 @@ export function createUmbelSeam(exec: ExecFn, opts: UmbelSeamOpts) {
 
     // stdout: "spawned: <name>\n" — verify the name appears
     if (!result.output.includes(name)) {
-      throw new WorkerSpawnError(
+      return failSpawn(
         `umbel spawn succeeded but name not found in output: ${result.output.trim()}`,
         result.exitCode,
       );
@@ -115,14 +125,14 @@ export function createUmbelSeam(exec: ExecFn, opts: UmbelSeamOpts) {
     // a spawn error, not hours later as a wait-timeout.
     const probe = await exec([bin, 'status', name], { cwd: spec.cwd, env: mergeEnv() });
     if (probe.exitCode !== 0) {
-      throw new WorkerSpawnError(
+      return failSpawn(
         `umbel spawn reported success but session ${name} does not exist — ` +
           `is a tmux server running for this user? (${probe.output.trim()})`,
         probe.exitCode,
       );
     }
 
-    return createWorker(name, spec.cwd);
+    return worker;
   }
 
   // ── createWorker ─────────────────────────────────────────────────────────────

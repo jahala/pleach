@@ -118,19 +118,21 @@ The execution boundary between [the conductor loop](conductor-loop.tend2.html) a
 Stochastic agents are driven through one spawn/send/wait/kill boundary, with dead, timeout and blocked surfaced as typed reasons. What [the conductor loop](conductor-loop.tend2.html) does with each of them is its decision, not this seam's.
 
 ## Tests
-- [x] (code) Happy path: spawn→send→wait(stop)→kill; finalMessage non-empty and contains sent text; filesTouched is array; telemetry defined; actions manifest has numeric turnCount. (inferred from test/integration/umbel-seam.test.ts — requires real umbel binary + fake-claude) · test/integration/umbel-seam.test.ts @bb920b8 · by cli
-- [x] (code) Two-turn conversation: sinceMtime threads correctly; r2.finalMessage reflects turn-two prompt, not stale turn-one stop. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @b686c17 · by cli
-- [x] (code) Timeout: second wait without new send returns reason=timeout (sinceMtime advances past existing stop file). (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @9f51248 · by cli
-- [x] (code) Dead: killing tmux session out-of-band returns reason=dead. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @f69c9bb · by cli
-- [x] (code) Spawn failure on nonexistent cwd throws WorkerSpawnError. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @be31e6b · by cli
+- [x] (code) Happy path: spawn→send→wait(stop)→kill; finalMessage non-empty and contains sent text; filesTouched is array; telemetry defined; actions manifest has numeric turnCount. (inferred from test/integration/umbel-seam.test.ts — requires real umbel binary + fake-claude) · test/integration/umbel-seam.test.ts @dc10f180d391d7 · by cli
+- [x] (code) Two-turn conversation: sinceMtime threads correctly; r2.finalMessage reflects turn-two prompt, not stale turn-one stop. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @781513e0d391d7 · by cli
+- [x] (code) Timeout: second wait without new send returns reason=timeout (sinceMtime advances past existing stop file). (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @daf0b430d391d7 · by cli
+- [x] (code) Dead: killing tmux session out-of-band returns reason=dead. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @a63027f0d391d7 · by cli
+- [x] (code) Spawn failure on nonexistent cwd throws WorkerSpawnError. (inferred from test/integration/umbel-seam.test.ts) · test/integration/umbel-seam.test.ts @f3906520d391d7 · by cli
 
 - [x] (code) A spawn that exits 126 (the provider needs a person to sign in) settles the node blocked after one spawn, its reason naming the sign-in, its tree quarantined; with a usable fallback provider the node is re-cast once and can close · test/loop/spawn-needs-signin.test.ts @b0c36ac · by cli
-- [x] (code) A worker's session is named after its plan and node · test/unit/umbel-seam.test.ts @5b7d94315872ef · by cli
+- [x] (code) A worker's session is named after its plan and node · test/unit/umbel-seam.test.ts @5b7d9436f49ddc · by cli
+- [x] (code) A spawn that fails or is interrupted leaves no worker running, and a test that forgets its worker fails · test/integration/umbel-seam.test.ts @fd751ff0d391d7 · by cli
 ## For #developer #operator
 
 ## Tried
 - 2026-08-18 migrated from v1 (docs/tend/features/umbel-seam.tend.html) by `loop migrate`
 - 2026-10-22 D40 (#128), built by a DeepSeek V4 Pro worker through umbel; reverting only the loop's routing turns all four loop tests red. The same day umbel 9986796 began requiring a turn-start hook on send; the fake claude workers now fire it (#157).
 - 2026-12-24 D74. The loop says whose worker it is; the adapter makes the name.
+- 2026-12-25 D95. The adapter ends a failed spawn's session by name; `umbel ls` cannot be asked, because it does not list an interrupted spawn. The fakes print claude's ready line. The seam suite now finds umbel on PATH like its siblings: it had been skipping on developer machines, which hid that two spawns no longer fitted its 60 seconds.
 </script>
 <script src="./loop.js"></script>

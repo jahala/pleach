@@ -129,6 +129,74 @@ describe('createUmbelSeam.spawnWorker — post-spawn existence probe', () => {
   });
 });
 
+// ── a spawn that fails ends what it started (D95) ───────────────────────────
+// The caller of a failed spawn holds no worker, so nobody else can end the
+// session. A retry would put a second agent in the tree the first still edits.
+describe('createUmbelSeam.spawnWorker: a failed spawn leaves no worker', () => {
+  // Answers `spawn` and `status` as told and records the names that were killed.
+  function makeFailingExec(answers: {
+    spawn: (name: string) => { exitCode: number; output: string };
+    status?: { exitCode: number; output: string };
+    kill?: () => never;
+  }): { exec: ExecFn; spawned: string[]; killed: string[] } {
+    const spawned: string[] = [];
+    const killed: string[] = [];
+    const exec: ExecFn = async (argv) => {
+      const a = [...argv];
+      let answer = { exitCode: 0, output: '' };
+      if (a[1] === 'spawn') {
+        const name = flagValue(a, '--name') ?? '';
+        spawned.push(name);
+        answer = answers.spawn(name);
+      } else if (a[1] === 'status') {
+        answer = answers.status ?? answer;
+      } else if (a[1] === 'kill') {
+        killed.push(a[2] ?? '');
+        answers.kill?.();
+      }
+      return { ...answer, stdout: answer.output };
+    };
+    return { exec, spawned, killed };
+  }
+
+  test('a status check that fails after a good spawn kills the session', async () => {
+    const { exec, spawned, killed } = makeFailingExec({
+      spawn: (name) => ({ exitCode: 0, output: `spawned: ${name}\n` }),
+      status: { exitCode: 1, output: 'umbel: tmux did not answer\n' },
+    });
+    const seam = createUmbelSeam(exec, { bin: 'umbel' });
+
+    await expect(seam.spawnWorker({ cwd: '/tmp' })).rejects.toBeInstanceOf(WorkerSpawnError);
+    expect(spawned).toHaveLength(1);
+    expect(killed).toEqual(spawned);
+  });
+
+  test('a spawn that fails or does not name its session is killed by name', async () => {
+    for (const answer of [
+      { exitCode: 1, output: 'umbel: tmux failure\n' },
+      { exitCode: 0, output: 'spawned: something-else\n' },
+    ]) {
+      const { exec, spawned, killed } = makeFailingExec({ spawn: () => answer });
+      const seam = createUmbelSeam(exec, { bin: 'umbel' });
+
+      await expect(seam.spawnWorker({ cwd: '/tmp' })).rejects.toBeInstanceOf(WorkerSpawnError);
+      expect(killed).toEqual(spawned);
+    }
+  });
+
+  test('a kill that breaks does not hide why the spawn failed', async () => {
+    const { exec } = makeFailingExec({
+      spawn: () => ({ exitCode: 126, output: 'umbel: sign in first\n' }),
+      kill: () => {
+        throw new RangeError('kill broke');
+      },
+    });
+    const seam = createUmbelSeam(exec, { bin: 'umbel' });
+
+    await expect(seam.spawnWorker({ cwd: '/tmp' })).rejects.toThrow(/exited 126.*sign in first/);
+  });
+});
+
 // ── a session says whose it is (D74, issue #71) ─────────────────────────────
 // `umbel ls` lists every conductor's workers on the machine. A bare `pl-<hex>`
 // got another run's sessions killed by hand.

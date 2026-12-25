@@ -29,6 +29,7 @@ fi
 # Touch immediately so umbel's session-jsonl discovery finds the transcript.
 touch "${JSONL_FILE}"
 
+show_ready
 while IFS= read -r line || [[ -n "${line:-}" ]]; do
   [[ "${line:-}" == "/exit" ]] && exit 0
   fire_turn_start

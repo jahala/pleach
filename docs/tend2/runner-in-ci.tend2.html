@@ -20,7 +20,7 @@ The fake worker writes its pid, and the dead test kills that process while the w
 The canary, `scripts/canary.sh`, runs on a machine that has tend2, before a release and after a tend2 upgrade. tend2's repository is private, so GitHub cannot build it. A canary with no tend2 skips locally and fails where `CI` is set.
 
 ## Tests
-- [x] (code) With the real umbel binary, killing the worker process out of band while its reply is pending makes `wait` return `dead` with an empty final message · test/integration/umbel-seam.test.ts @faa6470 · by cli
+- [x] (code) With the real umbel binary, killing the worker process out of band while its reply is pending makes `wait` return `dead` with an empty final message · test/integration/umbel-seam.test.ts @9c0d4a30d391d7 · by cli
 - [x] (code) ci.yml's `runner` job pins umbel to a full commit and runs every suite that reads `PLEACH_UMBEL_BIN` without a tend module, and on CI a canary with no tend2 exits 1 while locally it skips with exit 0 · test/integration/ci-runner.test.ts @83c4c596311906 · by cli
 - [x] (code) Every workflow runs on a change or a request and never on a timer, may only read, and stops at 15 minutes · test/integration/workflows.test.ts @aae042fe6b1c58 · by cli
 

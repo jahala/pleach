@@ -20,7 +20,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { access, appendFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, appendFile, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { createUmbelSeam } from '../../src/adapters/umbel.ts';
@@ -29,10 +29,11 @@ import { WorkerSpawnError } from '../../src/core/errors.ts';
 import type { ExecFn, ExecResult } from '../../src/loop/deps.ts';
 import { exec } from '../../src/seams/exec.ts';
 import { createRepo } from '../support/git-repo.ts';
+import { closeUmbelState } from '../support/umbel-state.ts';
 
 // ── binary resolution ────────────────────────────────────────────────────────
 
-const UMBEL_BIN = process.env.PLEACH_UMBEL_BIN ?? '';
+const UMBEL_BIN = process.env.PLEACH_UMBEL_BIN ?? Bun.which('umbel') ?? '';
 
 const FAKE_CLAUDE = join(import.meta.dir, '../fixtures/fake-claude.sh');
 
@@ -62,9 +63,10 @@ async function setupState(): Promise<void> {
 
 async function teardownState(): Promise<void> {
   if (stateDir) {
-    await rm(stateDir, { recursive: true, force: true });
+    const closing = stateDir;
     stateDir = '';
     jsonlDir = '';
+    await closeUmbelState(UMBEL_BIN, closing);
   }
 }
 
@@ -96,6 +98,34 @@ function makeSeam(
       FAKE_CLAUDE_DELAY: String(delayMs),
     },
   });
+}
+
+// The fake worker writes its own pid. It is the one handle that does not depend
+// on how umbel names its tmux sockets (D25).
+async function workerPid(dir: string, name: string): Promise<number> {
+  const pidFile = join(dir, `${name}.pid`);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const pid = Number.parseInt(await readFile(pidFile, 'utf8').catch(() => ''), 10);
+    if (Number.isFinite(pid)) return pid;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`fake-claude never wrote a pid file at ${pidFile}`);
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function endsSoon(pid: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 50 && isRunning(pid); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return !isRunning(pid);
 }
 
 // ── suite ────────────────────────────────────────────────────────────────────
@@ -257,8 +287,6 @@ describe.skipIf(!binPresent)('umbel seam integration', () => {
   }, 60_000);
 
   // ledger: D2 — dead: spawn, kill the worker process out of band, wait → reason dead.
-  // umbel gives each session its own tmux socket, so the worker's own pid is
-  // the one handle that does not depend on umbel's socket scheme (D25).
   test('dead: killing the worker out of band returns reason dead', async () => {
     const seam = makeSeam({}, 20_000);
     let worker: Awaited<ReturnType<Seam['spawnWorker']>> | undefined;
@@ -266,24 +294,7 @@ describe.skipIf(!binPresent)('umbel seam integration', () => {
       worker = await seam.spawnWorker({ cwd: '/tmp' });
       const name = worker.__name;
 
-      const pidFile = join(jsonlDir, `${name}.pid`);
-      let pid: number | undefined;
-      for (let attempt = 0; attempt < 50; attempt++) {
-        try {
-          const raw = await readFile(pidFile, 'utf8');
-          const parsed = Number.parseInt(raw.trim(), 10);
-          if (Number.isFinite(parsed)) {
-            pid = parsed;
-            break;
-          }
-        } catch {
-          // Not written yet.
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      if (pid === undefined) {
-        throw new Error(`fake-claude never wrote a pid file at ${pidFile}`);
-      }
+      const pid = await workerPid(jsonlDir, name);
 
       // The worker sleeps before it answers, so the kill always lands first.
       await worker.send('a prompt');
@@ -296,6 +307,53 @@ describe.skipIf(!binPresent)('umbel seam integration', () => {
       // already dead — tolerate non-zero
       await worker?.kill().catch(() => undefined);
     }
+  }, 60_000);
+
+  // ledger: D95 — an interrupted `umbel spawn` leaves its worker running, and
+  // umbel's `ls` and `status` do not know it. The adapter ends it by name.
+  test('an interrupted spawn leaves no worker running', async () => {
+    let name = '';
+    let pid = 0;
+    const interrupting: ExecFn = async (argv, opts) => {
+      if (argv[1] !== 'spawn') return exec(argv, opts);
+      name = argv[argv.indexOf('--name') + 1] ?? '';
+      const stop = new AbortController();
+      const spawning = exec(argv, { ...opts, signal: stop.signal });
+      pid = await workerPid(jsonlDir, name).finally(() => stop.abort());
+      return spawning;
+    };
+    const seam = makeUmbel(interrupting, {
+      bin: UMBEL_BIN,
+      env: { UMBEL_STATE: stateDir, UMBEL_CLAUDE_BIN: FAKE_CLAUDE },
+      workerEnv: { FAKE_CLAUDE_JSONL_DIR: jsonlDir, FAKE_CLAUDE_NOT_READY: '1' },
+    });
+
+    await expect(seam.spawnWorker({ cwd: '/tmp' })).rejects.toBeInstanceOf(WorkerSpawnError);
+
+    expect(pid).toBeGreaterThan(1);
+    expect(await endsSoon(pid)).toBe(true);
+  }, 60_000);
+
+  // ledger: D95 — the teardown every umbel test uses: a worker a test forgot is
+  // ended, and the test hears of it. A folder removed first left workers running
+  // with nobody able to name them.
+  test('closing the state ends a forgotten worker and fails', async () => {
+    const forgotten = await mkdtemp(join(tmpdir(), 'pleach-umbel-forgotten-'));
+    const fakeJsonl = join(forgotten, 'fake-jsonl');
+    await mkdir(fakeJsonl);
+    const seam = makeUmbel(exec, {
+      bin: UMBEL_BIN,
+      env: { UMBEL_STATE: forgotten, UMBEL_CLAUDE_BIN: FAKE_CLAUDE },
+      workerEnv: { FAKE_CLAUDE_JSONL_DIR: fakeJsonl },
+    });
+    const worker = await seam.spawnWorker({ cwd: '/tmp' });
+    const pid = await workerPid(fakeJsonl, worker.__name);
+    expect(isRunning(pid)).toBe(true);
+
+    await expect(closeUmbelState(UMBEL_BIN, forgotten)).rejects.toThrow(worker.__name);
+
+    expect(await endsSoon(pid)).toBe(true);
+    expect(await binExists(forgotten)).toBe(false);
   }, 60_000);
 
   // ledger: C4 — spawn failure: nonexistent --cwd → WorkerSpawnError
