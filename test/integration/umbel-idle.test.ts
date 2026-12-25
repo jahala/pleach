@@ -23,7 +23,7 @@
  *   FAKE_CLAUDE_JSONL_DIR — where the fake writes its .jsonl (worker env via --env)
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitLedger } from '../../src/adapters/git.ts';
@@ -34,6 +34,7 @@ import { buildDeps } from '../../src/faces/config.ts';
 import { runPlan } from '../../src/loop/run-plan.ts';
 import { exec } from '../../src/seams/exec.ts';
 import { createRepo, execLocal, gitIn } from '../support/git-repo.ts';
+import { closeUmbelState } from '../support/umbel-state.ts';
 
 // ── binary resolution ────────────────────────────────────────────────────────
 //
@@ -74,9 +75,10 @@ async function setupState(): Promise<void> {
 
 async function teardownState(): Promise<void> {
   if (stateDir) {
-    await rm(stateDir, { recursive: true, force: true });
+    const closing = stateDir;
     stateDir = '';
     jsonlDir = '';
+    await closeUmbelState(UMBEL_BIN, closing);
   }
 }
 

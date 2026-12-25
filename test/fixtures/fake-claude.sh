@@ -72,6 +72,7 @@ write_turn() {
   fire_hook
 }
 
+show_ready
 # Read prompts from stdin in a loop; write a turn per line; exit on /exit or EOF
 while IFS= read -r line || [[ -n "${line:-}" ]]; do
   [[ "${line:-}" == "/exit" ]] && exit 0

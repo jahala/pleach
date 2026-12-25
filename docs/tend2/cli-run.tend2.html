@@ -48,12 +48,12 @@ pleach's primary entry point: the operator's surface over [the conductor loop](c
 One command turns a plan into verified branches, and the exit code alone says whether to trust the run or intervene. Which branches get published is decided by [the conductor loop](conductor-loop.tend2.html), never here.
 
 ## Tests
-- [x] (code) All nodes close verified → exit 0; RunSummary.closed contains all node IDs; failed/blocked/skipped empty. (inferred from test/e2e/cli.test.ts — requires real umbel binary + missoula module) · test/e2e/cli.test.ts @433837caa83bf1 · by cli
+- [x] (code) All nodes close verified → exit 0; RunSummary.closed contains all node IDs; failed/blocked/skipped empty. (inferred from test/e2e/cli.test.ts — requires real umbel binary + missoula module) · test/e2e/cli.test.ts @433837c954d8ea · by cli
 - [x] (code) summaryExitCode returns 1 whenever partial, failed, blocked, skipped, or aborted is non-empty; 0 only when all five are empty. · test/unit/cli-summary.test.ts @06a6f93932c9b6 · by cli
-- [x] (code) Invalid plan JSON → exit 2; error message on stderr. (inferred from test/e2e/cli.test.ts:invalid plan JSON) · test/e2e/cli.test.ts @7d5ce20aa83bf1 · by cli
+- [x] (code) Invalid plan JSON → exit 2; error message on stderr. (inferred from test/e2e/cli.test.ts:invalid plan JSON) · test/e2e/cli.test.ts @7d5ce20954d8ea · by cli
 - [x] (code) No --tend-module (and no $PLEACH_TEND_MODULE) → resolveSeams defaults to gitLedger; the run proceeds, no usage error. · test/integration/config-resolve.test.ts @5c63fd441ce96f · by cli
 - [x] (code) A run started while a live run holds the lock for the same (repo, source) exits 3 naming the holder's pid, builds nothing and leaves the holder running · test/integration/stop.test.ts @d87d149f1f912c · by cli
-- [x] (code) Retry ladder: flaky command node (fails once) retries and closes; node/id branch published with retry evidence. (inferred from test/e2e/cli.test.ts — requires real umbel + missoula) · test/e2e/cli.test.ts @e4b415eaa83bf1 · by cli
+- [x] (code) Retry ladder: flaky command node (fails once) retries and closes; node/id branch published with retry evidence. (inferred from test/e2e/cli.test.ts — requires real umbel + missoula) · test/e2e/cli.test.ts @e4b415e954d8ea · by cli
 - [x] (code) Resume surfacing: an already-verified node is reported, not re-run — RunSummary.alreadyVerified lists it and verbRun's stderr says 'skipped N already-verified node(s)'. · test/loop/run-plan.test.ts @84ed1ac
 
 - [x] (code) The run-state fold reads the latest run of the plan's source from journal lines alone: pending, running, the verdict's status, closed or partial, verified for a node the run-end lists as already verified, skipped otherwise; a run-end is matched by its runId · test/unit/run-state.test.ts @9a700001613160 · by cli
@@ -61,7 +61,7 @@ One command turns a plan into verified branches, and the exit code alone says wh
 - [x] (code) Through the real CLI, `--only b` builds b and its dependency and nothing else, a later full run skips them as verified, `--only nosuch` exits 2, and `--only` with `--land` lands exactly the named node · test/e2e/run-only.test.ts @93a1f563192e10 · by cli
 - [x] (code) Through the real CLI, a node that rewrites the plan file mid-run changes what an unstarted node runs, and that node's receipt records the new acceptance · test/e2e/plan-reload.test.ts @96c2ae587c536b · by cli
 - [x] (code) A reload that changes the plan's shape is refused once and the run finishes on the plan in force; a pending node's edit applies and a started node's is ignored · test/loop/plan-reload.test.ts @7b3e3279c3cb14 · by cli
-- [x] (code) Through the real CLI, a flag the verb does not read exits 2 and names the verbs that read it · test/e2e/cli.test.ts @6dd5782aa83bf1 · by cli
+- [x] (code) Through the real CLI, a flag the verb does not read exits 2 and names the verbs that read it · test/e2e/cli.test.ts @6dd5782954d8ea · by cli
 - [x] (code) A resumed run opens with the number of nodes it will build and the ones already verified, and a node the ledger only implies is reported as neither closed nor skipped · test/loop/resume-says-what-runs.test.ts @51a89fd8041a97 · by cli
 - [x] (code) The run names the build of pleach it ran from: the release, the commit of its checkout, and whether the source was edited · test/integration/source-build.test.ts @68db87b9e1e586 · by cli
 - [x] (code) A marker refusal names its files on the first line of the run log · test/unit/narrate.test.ts @b9e02d2f957455 · by cli

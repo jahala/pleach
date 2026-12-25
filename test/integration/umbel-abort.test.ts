@@ -22,13 +22,14 @@
  *   FAKE_CLAUDE_JSONL_DIR — where the fake writes its .jsonl (worker env via --env)
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { createUmbelSeam } from '../../src/adapters/umbel.ts';
 import { createUmbelSeam as makeUmbel } from '../../src/adapters/umbel.ts';
 import { WorkerSeamError } from '../../src/core/errors.ts';
 import { exec } from '../../src/seams/exec.ts';
+import { closeUmbelState } from '../support/umbel-state.ts';
 
 // ── binary resolution ────────────────────────────────────────────────────────
 //
@@ -65,9 +66,10 @@ async function setupState(): Promise<void> {
 
 async function teardownState(): Promise<void> {
   if (stateDir) {
-    await rm(stateDir, { recursive: true, force: true });
+    const closing = stateDir;
     stateDir = '';
     jsonlDir = '';
+    await closeUmbelState(UMBEL_BIN, closing);
   }
 }
 

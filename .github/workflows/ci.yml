@@ -48,7 +48,7 @@ jobs:
     env:
       # umbel has no releases, so a commit is the pin. Bump it in a pull request:
       # this job then says whether pleach works with the new one.
-      UMBEL_REF: 998679613a9a469c6e8c0997a88e90702d384008
+      UMBEL_REF: 6f0ebf93564ee0b5863af1332cfe0b15b06e54ce
     steps:
       - name: Install tmux
         run: sudo apt-get update && sudo apt-get install -y tmux

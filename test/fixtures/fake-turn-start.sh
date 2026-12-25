@@ -20,3 +20,10 @@ fire_turn_start() {
       "${SESSION_ID}" "${JSONL_FILE}" "$(pwd)" | bash "${TURN_START_HOOK}"
   fi
 }
+
+# umbel's spawn returns once claude's input line is on the pane, and waits up to
+# 30 s for it. A fake prints the same words when it is about to read prompts.
+# FAKE_CLAUDE_NOT_READY=1 leaves them out, which holds the spawn open.
+show_ready() {
+  [[ -n "${FAKE_CLAUDE_NOT_READY:-}" ]] || printf '? for shortcuts\n'
+}

@@ -14,6 +14,7 @@ import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRepo, execLocal } from '../support/git-repo.ts';
+import { closeUmbelState } from '../support/umbel-state.ts';
 
 const PLEACH_MAIN = join(import.meta.dir, '../../src/main.ts');
 const PROOF_PROJECT = join(import.meta.dir, '../../examples/proof/project');
@@ -188,7 +189,7 @@ describe.skipIf(!fullStack)('pleach run — full stack e2e', () => {
 
   afterEach(async () => {
     await rm(repo, { recursive: true, force: true });
-    await rm(state, { recursive: true, force: true });
+    await closeUmbelState(UMBEL_BIN, state);
   });
 
   test('three nodes close; retry happened; node branches published', async () => {
